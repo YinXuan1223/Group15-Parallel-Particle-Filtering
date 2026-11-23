@@ -1,0 +1,7 @@
+build/
+__pycache__/
+*.o
+results/*.csv
+results/figs/
+results/slurm-*.out
+!results/.gitkeep

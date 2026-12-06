@@ -4,7 +4,8 @@ export OMP_PROC_BIND=${OMP_PROC_BIND:-close}
 export OMP_PLACES=${OMP_PLACES:-cores}
 
 if [[ -z "${PHYS_CORES:-}" ]]; then
-  cores=$(lscpu -p=CORE,SOCKET 2>/dev/null | grep -v '^#' | sort -u | wc -l)
+  # `|| true`: without lscpu (e.g. Git Bash) the pipeline fails under pipefail.
+  cores=$(lscpu -p=CORE,SOCKET 2>/dev/null | grep -v '^#' | sort -u | wc -l || true)
   allowed=$(nproc)                       # respects cgroup / Slurm limits
   [[ "$cores" -ge 1 ]] || cores=$allowed
   PHYS_CORES=$(( cores < allowed ? cores : allowed ))

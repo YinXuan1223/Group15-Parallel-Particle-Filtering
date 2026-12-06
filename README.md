@@ -50,17 +50,36 @@ OMP_PROC_BIND=close OMP_PLACES=cores OMP_NUM_THREADS=8 \
 ./build/pf_main --help    # 全部參數
 ```
 
+## Ground truth 軌跡（`--traj`）
+
+| `--traj` | 形狀 | 真實軌跡 | filter 預設 process noise（q_pos, q_vel） |
+|---|---|---|---|
+| `cv`（預設） | 等速直線＋隨機擾動 | 從 (10,10)、速度 (0.6,0.4) 依式 (1) 加雜訊前進 | (0.05, 0.02)，與真實雜訊相同，沒有模型誤差 |
+| `u` | U 字 | (25,80) 直線往下 → 半徑 25 的半圓經過 (50,20) → 往上到 (75,80)，定速 | (0.1, 0.2) |
+| `heart` | 愛心 | x=16 sin³θ, y=13cosθ−5cos2θ−2cos3θ−cos4θ，縮放到邊長 60、置中 (50,50)，從上方凹點順時針繞一圈，定速 | (0.5, 0.5) |
+
+- `u`、`heart` 的形狀是確定的（不同 seed 只改變量測雜訊與 filter 的亂數），依弧長等距取 T+1 點，所以目標速率固定、只有方向改變；速度取相鄰點差分。
+- filter 一律使用等速模型 (1)，轉彎只能靠較大的 process noise 吸收。預設值是在 20 個 seed、N=1e3/1e4 下調出的：U 的 q_vel ≤ 0.05、愛心的 q_vel ≤ 0.1 會跟丟。可用 `--q-pos`、`--q-vel` 覆寫。
+- CSV 多了 `traj,q_pos,q_vel` 三欄；trace 檔第一行是 `# traj=... start=x,y landmarks=...`（`pandas.read_csv(..., comment="#")`）。
+
+```bash
+./build/pf_main --traj heart --N 1e4 --seeds 10 --trace results/trace_heart_systematic_N10000.csv
+```
+
 ## 完整實驗
 
 ```bash
 bash scripts/run_scaling.sh          # → results/e2e.csv
 bash scripts/run_resample_bench.sh   # → results/resample.csv
-bash scripts/run_accuracy.sh         # → results/accuracy.csv + trace_*.csv
+bash scripts/run_accuracy.sh         # → results/accuracy.csv + trace_<traj>_<method>_N<N>.csv（cv、u、heart 三種）
 python3 scripts/plot.py              # → results/figs/*.png, speedup_table.csv
 ```
 
 可用環境變數縮小範圍，例如：
 `NS="1000 10000" T=50 REPS=3 POLICIES=always THREAD_LIST="1 2 4" bash scripts/run_scaling.sh`
+
+`run_scaling.sh` 預設 `TRAJ=cv`（效能幾乎不受形狀影響，只有 resample 次數不同），可設 `TRAJ=heart`；
+`run_accuracy.sh` 預設 `TRAJS="cv u heart"`。e2e.csv 若混了多種形狀，`plot.py` 會分開畫並在檔名加 `_<traj>`。
 
 ## 研究問題與對應輸出
 
@@ -68,7 +87,7 @@ python3 scripts/plot.py              # → results/figs/*.png, speedup_table.csv
 |---|---|
 | Q1 端到端 speedup | `speedup_{always,ess}.png`、`speedup_table.csv` |
 | Q2 各 stage 時間占比 vs N | `stage_breakdown_*.png` |
-| Q3 multinomial vs systematic、L1/L2/L3、load balance | `lookup_variants_*.png`、`lookup_microbench.png`、`rmse_boxplot.png` |
+| Q3 multinomial vs systematic、L1/L2/L3、load balance | `lookup_variants_*.png`、`lookup_microbench.png`、`rmse_boxplot.png`（每種軌跡一格）、`trajectory_{cv,u,heart}.png` |
 | Q4 平行 vs 循序 prefix scan、crossover | `scan_crossover.png`、`scan_gain_e2e_*.png` |
 
 ## 設計重點

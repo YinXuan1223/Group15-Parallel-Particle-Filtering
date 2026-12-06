@@ -148,14 +148,22 @@ RunResult run_filter(const Scenario& s, const FilterConfig& fc) {
   double se = 0.0, ess_sum = 0.0, imbL = 0.0, imbG = 0.0;
   const double lwN = -std::log(static_cast<double>(N)), wN = 1.0 / static_cast<double>(N);
 
+  // The filter's model: same dt and initial state as the scenario, but its own
+  // process noise (equal to the truth's for cv, larger for u / heart).
+  SimConfig model = s.cfg;
+  model.sigma_pos = fc.q_pos >= 0.0 ? fc.q_pos : s.q_pos;
+  model.sigma_vel = fc.q_vel >= 0.0 ? fc.q_vel : s.q_vel;
+  r.q_pos = model.sigma_pos;
+  r.q_vel = model.sigma_vel;
+
   const double t_begin = wall_time();
   double t0 = wall_time();
-  init_particles(par, p, logw.data(), w.data(), s.cfg, fc);
+  init_particles(par, p, logw.data(), w.data(), model, fc);
   r.st.init = wall_time() - t0;
 
   for (int t = 0; t < T; ++t) {
     t0 = wall_time();
-    predict(par, p, s.cfg, fc.seed, t);
+    predict(par, p, model, fc.seed, t);
     r.st.predict += wall_time() - t0;
 
     t0 = wall_time();

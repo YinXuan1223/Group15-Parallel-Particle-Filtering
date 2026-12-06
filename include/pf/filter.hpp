@@ -31,6 +31,9 @@ struct FilterConfig {
   std::uint64_t seed = 1;
   double prior_pos_std = 5.0;
   double prior_vel_std = 0.5;
+  // Process-noise std used by the filter's prediction (Q of Eq. 1).
+  // < 0 -> use the scenario's recommendation (Scenario::q_pos / q_vel).
+  double q_pos = -1.0, q_vel = -1.0;
   bool keep_trace = false;
 };
 
@@ -51,6 +54,7 @@ struct RunResult {
   int resample_count = 0;
   double imb_lookup = 1.0;  // mean imbalance ratio over resampling steps
   double imb_gather = 1.0;
+  double q_pos = 0, q_vel = 0;  // process noise actually used by the filter
   std::vector<double> est_x, est_y, ess;  // filled if keep_trace
   std::vector<char> resampled;
 };

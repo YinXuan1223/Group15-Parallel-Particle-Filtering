@@ -149,6 +149,40 @@ int main() {
           "omp systematic: L1 vs L3 RMSE %.10f vs %.10f", ra.rmse, rb.rmse);
   }
 
+  // 7. Other ground-truth shapes: geometry, and seq vs omp still agree.
+  std::printf("[7] trajectories u / heart\n");
+  for (Trajectory tr : {Trajectory::U, Trajectory::Heart}) {
+    SimConfig c2 = sc;
+    c2.traj = tr;
+    const Scenario s2 = make_scenario(c2);
+    const State& last = s2.truth.back();
+    double vmin = 1e300, vmax = 0.0;
+    for (const State& st : s2.truth) {
+      const double v = std::hypot(st.vx, st.vy);
+      vmin = std::min(vmin, v);
+      vmax = std::max(vmax, v);
+    }
+    bool shape_ok;
+    if (tr == Trajectory::U)  // starts top-left (25,80), ends top-right (75,80)
+      shape_ok = std::fabs(s2.cfg.x0 - 25.0) < 1e-9 && std::fabs(s2.cfg.y0 - 80.0) < 1e-9 &&
+                 std::fabs(last.x - 75.0) < 1e-6 && std::fabs(last.y - 80.0) < 1e-6;
+    else  // closed loop: last point is the start point
+      shape_ok = std::hypot(last.x - s2.cfg.x0, last.y - s2.cfg.y0) < 1e-6;
+    // Equal arc-length steps; chords are a bit shorter only where the curve bends.
+    CHECK(shape_ok && vmax - vmin < 0.05 * vmax, "%s: shape endpoints ok, speed in [%.3f, %.3f]",
+          to_string(tr), vmin, vmax);
+    FilterConfig a = fc, b = fc;
+    a.parallel = false;
+    a.lookup = Lookup::L2;
+    a.scan = ScanKind::Seq;
+    b.lookup = Lookup::L3;
+    b.scan = ScanKind::Par;
+    const RunResult ra = run_filter(s2, a), rb = run_filter(s2, b);
+    CHECK(ra.rmse < 1.5 && rb.rmse < 1.5 && std::fabs(ra.rmse - rb.rmse) < 0.25,
+          "%s: RMSE seq=%.4f omp=%.4f (q_pos=%.2f q_vel=%.2f, resamples %d/%d)", to_string(tr),
+          ra.rmse, rb.rmse, ra.q_pos, ra.q_vel, ra.resample_count, rb.resample_count);
+  }
+
   std::printf(g_fail ? "\n%d CHECK(S) FAILED\n" : "\nALL CHECKS PASSED\n", g_fail);
   return g_fail ? 1 : 0;
 }

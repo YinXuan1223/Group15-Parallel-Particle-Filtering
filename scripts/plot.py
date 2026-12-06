@@ -37,7 +37,7 @@ def fmtN(n):
 
 
 # --------------------------------------------------------------- end-to-end
-def e2e(df, outdir):
+def e2e(df, outdir, tag=""):
     keys = ["mode", "method", "lookup", "scan", "policy", "N", "threads"]
     cols = ["total"] + STAGES + ["imb_lookup", "imb_gather", "resample_count", "rmse"]
     med = df.groupby(keys, as_index=False)[cols].median()
@@ -82,7 +82,7 @@ def e2e(df, outdir):
         ax[0, 0].set_ylabel("S(p) = T_seq / T_p")
         ax[1, 0].set_ylabel("E(p) = S(p) / p")
         fig.suptitle(f"End-to-end speedup (policy={policy})")
-        save(fig, outdir, f"speedup_{policy}.png")
+        save(fig, outdir, f"speedup_{policy}{tag}.png")
 
         # (Q2) stage breakdown: seq vs omp@max threads, systematic
         pmax = omp.threads.max() if not omp.empty else None
@@ -107,7 +107,7 @@ def e2e(df, outdir):
             ax.set_ylabel("fraction of end-to-end time")
             ax.set_title(f"Per-stage breakdown, systematic (policy={policy})")
             ax.legend(bbox_to_anchor=(1.01, 1), loc="upper left", fontsize=8)
-            save(fig, outdir, f"stage_breakdown_{policy}.png")
+            save(fig, outdir, f"stage_breakdown_{policy}{tag}.png")
 
         # (Q3) lookup variants end-to-end, largest N
         Nmax = m.N.max()
@@ -131,7 +131,7 @@ def e2e(df, outdir):
                 a.grid(alpha=0.3)
                 a.legend(fontsize=8)
             fig.suptitle(f"Systematic ancestor lookup, {fmtN(Nmax)} (policy={policy})")
-            save(fig, outdir, f"lookup_variants_{policy}.png")
+            save(fig, outdir, f"lookup_variants_{policy}{tag}.png")
 
         # (Q4) end-to-end scan time: serial vs parallel scan
         sc = omp[(omp.method == "systematic") & (omp.lookup == "L3")]
@@ -148,11 +148,11 @@ def e2e(df, outdir):
             ax.set_title(f"Parallel scan gain inside the filter (policy={policy})")
             ax.grid(alpha=0.3)
             ax.legend(fontsize=8)
-            save(fig, outdir, f"scan_gain_e2e_{policy}.png")
+            save(fig, outdir, f"scan_gain_e2e_{policy}{tag}.png")
 
     if rows:
-        pd.DataFrame(rows).to_csv(os.path.join(outdir, "speedup_table.csv"), index=False)
-        print(f"[plot] wrote {os.path.join(outdir, 'speedup_table.csv')}")
+        pd.DataFrame(rows).to_csv(os.path.join(outdir, f"speedup_table{tag}.csv"), index=False)
+        print(f"[plot] wrote {os.path.join(outdir, f'speedup_table{tag}.csv')}")
 
 
 # ---------------------------------------------------------- micro-benchmark
@@ -202,51 +202,99 @@ def resample_bench(df, outdir):
 
 
 # ----------------------------------------------------------------- accuracy
+TRAJ_ORDER = ["cv", "u", "heart"]
+
+
+def with_traj(df):
+    """CSV files written before the --traj option have no traj column: they are cv."""
+    if "traj" not in df.columns:
+        df = df.assign(traj="cv")
+    return df
+
+
+def ordered_trajs(df):
+    t = list(df.traj.unique())
+    return [x for x in TRAJ_ORDER if x in t] + sorted(x for x in t if x not in TRAJ_ORDER)
+
+
 def accuracy(df, outdir):
-    fig, ax = plt.subplots(figsize=(7, 4))
-    Ns = sorted(df.N.unique())
+    df = with_traj(df)
+    trajs = ordered_trajs(df)
+    fig, axes = plt.subplots(1, len(trajs), figsize=(6.5 * len(trajs), 4), squeeze=False)
     methods = ["multinomial", "systematic"]
-    data, pos, labels = [], [], []
-    for i, N in enumerate(Ns):
-        for j, mth in enumerate(methods):
-            v = df[(df.N == N) & (df.method == mth)].rmse.values
-            if len(v):
-                data.append(v)
-                pos.append(i * 3 + j)
-                labels.append(f"{fmtN(N)}\n{mth[:4]}")
-    if data:
-        ax.boxplot(data, positions=pos)
-        ax.set_xticks(pos)
-        ax.set_xticklabels(labels, fontsize=8)
+    for ax, tr in zip(axes[0], trajs):
+        g = df[df.traj == tr]
+        data, pos, labels = [], [], []
+        for i, N in enumerate(sorted(g.N.unique())):
+            for j, mth in enumerate(methods):
+                v = g[(g.N == N) & (g.method == mth)].rmse.values
+                if len(v):
+                    data.append(v)
+                    pos.append(i * 3 + j)
+                    labels.append(f"{fmtN(N)}\n{mth[:4]}")
+        if data:
+            ax.boxplot(data, positions=pos)
+            ax.set_xticks(pos)
+            ax.set_xticklabels(labels, fontsize=8)
         ax.set_ylabel("position RMSE")
-        ax.set_title(f"Tracking accuracy over {df.seed.nunique()} seeds")
+        ax.set_title(f"traj={tr}: RMSE over {g.seed.nunique()} seeds")
         ax.grid(alpha=0.3, axis="y")
-        save(fig, outdir, "rmse_boxplot.png")
-    summary = df.groupby(["method", "N"]).rmse.agg(["median", "mean", "std", "count"])
+    save(fig, outdir, "rmse_boxplot.png")
+    summary = df.groupby(["traj", "method", "N"]).rmse.agg(["median", "mean", "std", "max", "count"])
     summary.to_csv(os.path.join(outdir, "rmse_summary.csv"))
     print(summary)
 
 
+def read_trace(path):
+    """Trace CSV; the optional first comment line holds traj, start and landmarks."""
+    meta = {}
+    with open(path) as fh:
+        first = fh.readline()
+    if first.startswith("#"):
+        for tok in first[1:].split():
+            k, _, v = tok.partition("=")
+            meta[k] = v
+    d = pd.read_csv(path, comment="#")
+    lms = []
+    if meta.get("landmarks"):
+        lms = [tuple(map(float, p.split(","))) for p in meta["landmarks"].split(";")]
+    start = tuple(map(float, meta["start"].split(","))) if "start" in meta else None
+    return d, meta.get("traj"), start, lms
+
+
 def trace(dirpath, outdir):
-    files = sorted(f for f in os.listdir(dirpath) if f.startswith("trace_") and f.endswith(".csv"))
-    if not files:
-        return
-    f = files[-1]
-    d = pd.read_csv(os.path.join(dirpath, f))
-    fig, ax = plt.subplots(1, 2, figsize=(11, 4))
-    ax[0].plot(d.true_x, d.true_y, "k-", label="ground truth")
-    ax[0].plot(d.est_x, d.est_y, "r.", ms=3, label="estimate")
-    ax[0].set_aspect("equal")
-    ax[0].legend()
-    ax[0].set_title(f.replace(".csv", ""))
-    ax[1].plot(d.t, d.ess, "b-")
-    rs = d[d.resampled == 1]
-    ax[1].plot(rs.t, rs.ess, "rx", ms=4, label="resampled")
-    ax[1].set_yscale("log")
-    ax[1].set_xlabel("t")
-    ax[1].set_ylabel("ESS")
-    ax[1].legend()
-    save(fig, outdir, "trajectory_example.png")
+    """One figure per trajectory: truth + estimate + landmarks, and ESS over time.
+    Uses the largest-N systematic trace of each shape (trace_<traj>_<method>_N<N>.csv)."""
+    files = [f for f in os.listdir(dirpath) if f.startswith("trace_") and f.endswith(".csv")]
+    best = {}
+    for f in files:
+        d, tr, start, lms = read_trace(os.path.join(dirpath, f))
+        tr = tr or "cv"
+        n = int("".join(ch for ch in f.split("_N")[-1] if ch.isdigit()) or 0) if "_N" in f else 0
+        score = (n, "systematic" in f)
+        if tr not in best or score > best[tr][0]:
+            best[tr] = (score, f, d, start, lms)
+    for tr, (_, f, d, start, lms) in best.items():
+        fig, ax = plt.subplots(1, 2, figsize=(12, 5))
+        ax[0].plot(d.true_x, d.true_y, "k-", lw=2, label="ground truth")
+        ax[0].plot(d.est_x, d.est_y, "r.", ms=3, label="estimate")
+        if start:
+            ax[0].plot(*start, "g*", ms=14, label="start")
+        if lms:
+            lx, ly = zip(*lms)
+            ax[0].plot(lx, ly, "b^", ms=9, label="landmarks")
+        ax[0].set_aspect("equal")
+        ax[0].grid(alpha=0.3)
+        ax[0].legend(fontsize=8)
+        ax[0].set_title(f.replace(".csv", ""))
+        ax[1].plot(d.t, d.ess, "b-")
+        rs = d[d.resampled == 1]
+        ax[1].plot(rs.t, rs.ess, "rx", ms=4, label=f"resampled ({len(rs)}/{len(d)})")
+        ax[1].set_yscale("log")
+        ax[1].set_xlabel("t")
+        ax[1].set_ylabel("ESS")
+        ax[1].legend()
+        save(fig, outdir, f"trajectory_{tr}.png")
 
 
 def main():
@@ -255,7 +303,13 @@ def main():
     a = ap.parse_args()
     outdir = os.path.join(a.dir, "figs")
     os.makedirs(outdir, exist_ok=True)
-    for name, fn in (("e2e.csv", e2e), ("resample.csv", resample_bench), ("accuracy.csv", accuracy)):
+    d = load(os.path.join(a.dir, "e2e.csv"))
+    if d is not None and not d.empty:
+        d = with_traj(d)
+        trajs = ordered_trajs(d)
+        for tr in trajs:  # never mix shapes in one speedup figure
+            e2e(d[d.traj == tr], outdir, "" if len(trajs) == 1 else f"_{tr}")
+    for name, fn in (("resample.csv", resample_bench), ("accuracy.csv", accuracy)):
         d = load(os.path.join(a.dir, name))
         if d is not None and not d.empty:
             fn(d, outdir)

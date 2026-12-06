@@ -1,0 +1,5 @@
+build/
+results/*.csv
+results/figs/
+results/slurm-*
+results/machine_info.txt

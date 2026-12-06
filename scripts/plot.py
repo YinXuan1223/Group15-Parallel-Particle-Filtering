@@ -52,7 +52,7 @@ def thread_axis(ax, ts):
 # --------------------------------------------------------------- end-to-end
 def e2e(df, outdir, tag=""):
     keys = ["mode", "method", "lookup", "scan", "policy", "N", "threads"]
-    cols = ["total"] + STAGES + ["imb_lookup", "imb_gather", "resample_count", "rmse"]
+    cols = ["total"] + STAGES + ["imb_lookup", "imb_gather", "resample_count", "rmse", "T"]
     grp = df.groupby(keys)
     med = grp[cols].median()
     # Spread of the end-to-end time across repetitions (and seeds): quartiles + count.
@@ -168,14 +168,48 @@ def e2e(df, outdir, tag=""):
         # (Q2) stage breakdown: seq vs omp@max threads, systematic
         pmax = omp.threads.max() if not omp.empty else None
         bars = []
+        abs_pairs = []  # (N, [(label, row), ...]) for the absolute-time figure
         for N in sorted(m.N.unique()):
             s = seq[(seq.method == "systematic") & (seq.lookup == "L2") & (seq.N == N)]
             o = omp[(omp.method == "systematic") & (omp.lookup == "L3") & (omp.scan == "par")
                     & (omp.N == N) & (omp.threads == pmax)]
+            pair = []
             for lab, d in (("seq", s), (f"omp p={pmax}", o)):
                 if not d.empty:
                     r = d.iloc[0]
                     bars.append((f"{fmtN(N)}\n{lab}", [r[c] / r["total"] for c in STAGES]))
+                    pair.append((lab, r))
+            if pair:
+                abs_pairs.append((N, pair))
+        if abs_pairs:
+            # Same data in absolute time (ms per filter step). N spans orders of
+            # magnitude, so each N gets its own panel and y-axis.
+            colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+            fig, axs = plt.subplots(1, len(abs_pairs), figsize=(2.3 * len(abs_pairs) + 1.5, 4.5),
+                                    squeeze=False)
+            for ax, (N, pair) in zip(axs[0], abs_pairs):
+                tops = []
+                for xi, (lab, r) in enumerate(pair):
+                    bottom = 0.0
+                    for si, st in enumerate(STAGES):
+                        v = r[st] / r["T"] * 1e3
+                        ax.bar(xi, v, bottom=bottom, color=colors[si % len(colors)],
+                               label=STAGE_LABEL.get(st, st) if xi == 0 else None)
+                        bottom += v
+                    tot = r["total"] / r["T"] * 1e3
+                    tops.append(tot)
+                    txt = f"{tot:.3g} ms"
+                    if xi > 0:
+                        txt += f"\n{pair[0][1]['total'] / r['total']:.1f}×"
+                    ax.text(xi, tot, txt, ha="center", va="bottom", fontsize=8)
+                ax.set_xticks(range(len(pair)))
+                ax.set_xticklabels([p[0] for p in pair], fontsize=8)
+                ax.set_ylim(0, max(tops) * 1.2)
+                ax.set_title(fmtN(N), fontsize=10)
+            axs[0][0].set_ylabel("time per filter step [ms]")
+            axs[0][-1].legend(bbox_to_anchor=(1.02, 1), loc="upper left", fontsize=8)
+            fig.suptitle(f"Per-stage time, systematic: seq L2 vs omp L3 (policy={policy})")
+            save(fig, outdir, f"stage_time_{policy}{tag}.png")
         if bars:
             fig, ax = plt.subplots(figsize=(max(6, 1.1 * len(bars)), 5))
             bottom = [0.0] * len(bars)

@@ -5,3 +5,5 @@ results/*.csv
 results/figs/
 results/slurm-*.out
 !results/.gitkeep
+results_from_server/
+small_results/

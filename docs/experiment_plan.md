@@ -39,40 +39,55 @@
 | E7 | （補充）ESS 觸發 vs 每步 resample | Q2 延伸 | `e2e.csv` | `resample_count`、兩種 policy 的總時間比較 |
 
 E1、E2、E3（e2e 部分）、E6、E7 都來自同一批 `run_scaling.sh` 的資料，不需要另外跑。
-**實際要送的 job 只有三類：scaling（拆成 5 個）、resample、accuracy。**
+**實際要送的只有三類 job：scaling、resample、accuracy。** 課程叢集的 QoS（`pp_qos`）規定每個 job 最多跑 30 分鐘，
+所以每一類再依 N、policy、method、scan 拆成多個小 job（共 21 個），每個預估 20 分鐘以內。
+QoS 也限制每個人同時能送出的 job 數，所以這 21 個 job 要分批送。
 
 ---
 
 ## 2. 要送的指令
 
-在 login node 上、專案資料夾內執行。tcsh 的指令前要加 `env`。
-CSV 都是附加寫入，**重跑同一組實驗前要先刪除舊的 CSV**。
+在 login node 上、專案資料夾內執行。job 由 `scripts/submit_jobs.sh` 送出，tcsh 也能直接執行：
 
 ```bash
-# E1/E2/E3/E6/E7：scaling，依 N 拆成 5 個 job，每個寫到不同的 CSV
-env NS="1000 3000 10000 30000"  REPS=20 OUT=results/e2e_small.csv sbatch scripts/slurm_job.sh scaling
-env NS="100000 200000 500000"   REPS=10 OUT=results/e2e_mid.csv   sbatch scripts/slurm_job.sh scaling
-env NS="1000000"                REPS=5  OUT=results/e2e_1e6.csv   sbatch scripts/slurm_job.sh scaling
-env NS="3000000"                REPS=5  OUT=results/e2e_3e6.csv   sbatch scripts/slurm_job.sh scaling
-env NS="10000000" REPS=3 POLICIES=always OUT=results/e2e_1e7.csv  sbatch scripts/slurm_job.sh scaling
-
-# E3/E5：resampling micro-benchmark，N 取密一點才找得到 crossover
-env NS="1000 3000 10000 30000 100000 300000 1000000 3000000 10000000" sbatch scripts/slurm_job.sh resample
-
-# E4：追蹤精度，只用 cv（等速直線）軌跡，2 種方法 × 4 種 N × 20 個 seed
-env NS="1000 10000 100000 1000000" TRAJS=cv sbatch scripts/slurm_job.sh accuracy
+bash scripts/submit_jobs.sh                    # 送一輪：能送幾個就送幾個，到上限就停
+bash scripts/submit_jobs.sh --loop             # 每 2 分鐘送一輪，直到全部完成
+nohup bash scripts/submit_jobs.sh --loop >& results/submit.log &   # 在背景持續送（tcsh 語法），登出也繼續
 ```
 
-預估時間（以實測的 seq ≈ 87 ns × N × T 推算）：small 約 10 分鐘，mid 約 1 小時，1e6 約 40 分鐘，
-3e6 約 1.8 小時，1e7 約 2.5 小時，resample 約 15 分鐘，accuracy 約 5 分鐘。全部平行跑，約 2.5 小時完成。
+- 被 QoS 的數量上限拒絕時，腳本會停止這一輪，剩下的等前面的 job 結束後再送。`--loop` 會自動重複這個過程。
+- job 依重要性排序：先送 proposal 原本的 N 範圍（≤ 1e6）和 accuracy，最後才送 3e6、1e7。
+- 每個 job 寫到自己的 CSV（`results/e2e_*.csv`、`results/resample_*.csv`、`results/accuracy.csv`）。
+- CSV 已經有資料、或同名的 job 還在排隊或執行中，該 job 就會被略過。所以可以重複執行這支腳本，它只會補送缺少的 job。
+- 用 `nohup` 在背景跑時，用 `tail -f results/submit.log` 看進度。如果 login node 會在登出時結束你的程序，改在 `tmux` 或 `screen` 裡執行。
+- 某個 job 失敗或被中斷時，**先刪除它寫了一半的 CSV**，再執行一次 `submit_jobs.sh`。CSV 都是附加寫入，不刪會留下重複或不完整的資料。
+
+job 的拆法（時間以實測的 seq ≈ 87 ns × N × T 推算）：
+
+| 類別 | job | 參數 | 預估 |
+|---|---|---|---|
+| scaling | `e2e_small` | N = 1e3、3e3、1e4、3e4，REPS = 20，兩種 policy | 約 10 分鐘 |
+| | `e2e_1e5`、`e2e_2e5` | REPS = 10，兩種 policy | 約 8、15 分鐘 |
+| | `e2e_5e5_{always,ess}` | REPS = 5，每種 policy 一個 job | 約 12、9 分鐘 |
+| | `e2e_1e6_{policy}_{method}` | REPS = 5，policy × method 共 4 個 job | 最長約 18 分鐘 |
+| | `e2e_3e6_*` | T = 100，REPS = 3，只跑 always；multinomial 一個，systematic 依 scan 分兩個 | 約 17～19 分鐘 |
+| | `e2e_1e7_*` | **T = 30**，REPS = 3，只跑 always；拆法同 3e6 | 約 17～19 分鐘 |
+| resample | `resample_small`、`resample_1e6`、`resample_3e6` | N ≤ 3e5 一個 job；1e6、3e6 各一個 | 各 15 分鐘以內 |
+| | `resample_1e7_{a,b}` | REPS = 7，thread 分成 1～4 和 6～12 兩組 | 約 15～20 分鐘 |
+| accuracy | `accuracy` | 只用 cv，N = 1e3～1e6，20 個 seed | 約 5 分鐘 |
+
+- systematic 依 scan 拆開時，scan = par 那一半設 `RUN_SEQ=0`，不重複跑 seq 基準。
+- N = 1e7 用 T = 30，讓單次執行的時間和 3e6 × T = 100 相同。speedup 和各 stage 的佔比都和 T 無關，
+  因為總時間大約等於 T 乘上每步時間，seq 和 omp 用的是同一個 T。只有 init 的佔比會稍微變大（init 只做一次），報告中要註明。
 
 確認是否完成：
 
 ```bash
 squeue -u $USER
-sacct -u $USER -S today --format=JobID,JobName,State,Elapsed,ExitCode
-tail -3 results/slurm-<jobid>.err        # 最後一行應該是 [job] end=...
+sacct -u $USER -S today --format=JobID,JobName%32,State,Elapsed,ExitCode
 ```
+
+`State` 是 `TIMEOUT` 的 job，表示超過 30 分鐘被中斷了：刪除它的 CSV，再把那個 job 拆得更小（例如減少 REPS 或 THREAD_LIST）。
 
 E0 已經做過（`run -c 4 -- make test` 全部 PASS）。報告附上那份輸出即可。
 
@@ -81,11 +96,11 @@ E0 已經做過（`run -c 4 -- make test` 全部 PASS）。報告附上那份輸
 ## 3. 合併與畫圖
 
 ```bash
-bash      # 以下是 bash 語法，先切換到 bash
-{ head -1 results/e2e_small.csv; tail -qn +2 results/e2e_small.csv results/e2e_mid.csv \
-    results/e2e_1e6.csv results/e2e_3e6.csv results/e2e_1e7.csv; } > results/e2e.csv
-python3 scripts/plot.py          # → results/figs/*.png、speedup_table.csv、rmse_summary.csv
+bash scripts/merge_results.sh    # e2e_*.csv → e2e.csv，resample_*.csv → resample.csv，並列出每個檔案的列數
+python3 scripts/plot.py          # → results/figs/*.png、speedup_table.csv、stage_speedup.csv、spread.csv、rmse_summary.csv
 ```
+
+`merge_results.sh` 會合併 `results/` 底下所有的 `e2e_*.csv`，所以**不屬於這次實驗的舊檔案要先刪除**。
 
 login node 若沒有 pandas 或 matplotlib，就把 `results/` 整個資料夾複製回自己的電腦，在本機執行 `plot.py`。
 

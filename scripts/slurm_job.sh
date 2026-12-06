@@ -18,6 +18,7 @@
 #SBATCH -N 1
 #SBATCH -n 1
 #SBATCH -c 12
+#SBATCH --time=00:30:00
 #SBATCH --job-name=pf-bench
 #SBATCH --output=results/slurm-%j.out
 #SBATCH --error=results/slurm-%j.err

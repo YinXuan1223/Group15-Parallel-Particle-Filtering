@@ -15,6 +15,11 @@ import pandas as pd  # noqa: E402
 
 STAGES = ["init", "predict", "weight", "normalize", "scan_t", "sample", "lookup_t", "gather"]
 STAGE_LABEL = {"scan_t": "scan", "lookup_t": "lookup"}
+PAR_STAGES = STAGES[1:]  # init runs once, so it is left out of the per-stage speedup
+# Bytes moved per particle per resampling step inside the "gather" timer:
+# read a[k] (4) + read x,y,vx,vy (32) + write x,y,vx,vy (32) + reset logw,w (16).
+GATHER_BYTES = 84
+SPREAD_WARN = 0.05  # flag configurations whose IQR / median exceeds 5 %
 
 
 def load(path):
@@ -36,12 +41,34 @@ def fmtN(n):
     return f"N=1e{len(str(int(n))) - 1}" if str(int(n)).strip("0") == "1" else f"N={int(n)}"
 
 
+def thread_axis(ax, ts):
+    """Log2 thread axis labelled with the thread counts actually measured (e.g. 3, 6, 10)."""
+    ax.set_xscale("log", base=2)
+    ax.set_xticks(ts)
+    ax.set_xticklabels([str(int(t)) for t in ts])
+    ax.minorticks_off()
+
+
 # --------------------------------------------------------------- end-to-end
 def e2e(df, outdir, tag=""):
     keys = ["mode", "method", "lookup", "scan", "policy", "N", "threads"]
     cols = ["total"] + STAGES + ["imb_lookup", "imb_gather", "resample_count", "rmse"]
-    med = df.groupby(keys, as_index=False)[cols].median()
-    rows = []
+    grp = df.groupby(keys)
+    med = grp[cols].median()
+    # Spread of the end-to-end time across repetitions (and seeds): quartiles + count.
+    med["total_q25"] = grp.total.quantile(0.25)
+    med["total_q75"] = grp.total.quantile(0.75)
+    med["n_runs"] = grp.total.size()
+    med = med.reset_index()
+    rows, stage_rows = [], []
+    ts_all = sorted(med[med["mode"] == "omp"].threads.unique())
+
+    spread = med[keys + ["n_runs", "total", "total_q25", "total_q75"]].copy()
+    spread["iqr_rel"] = (spread.total_q75 - spread.total_q25) / spread.total
+    spread.round(6).to_csv(os.path.join(outdir, f"spread{tag}.csv"), index=False)
+    noisy = spread[spread.iqr_rel > SPREAD_WARN]
+    print(f"[plot] spread{tag}.csv: median IQR/median = {spread.iqr_rel.median():.3f}, "
+          f"{len(noisy)}/{len(spread)} configurations above {SPREAD_WARN:.0%}")
 
     for policy in sorted(med.policy.unique()):
         m = med[med.policy == policy]
@@ -64,11 +91,17 @@ def e2e(df, outdir, tag=""):
                     continue
                 g = g.sort_values("threads")
                 sp = tseq / g.total
-                ax[0, col].plot(g.threads, sp, "o-", label=fmtN(N))
-                ax[1, col].plot(g.threads, sp / g.threads, "o-", label=fmtN(N))
-                for p, s in zip(g.threads, sp):
+                # Error bars: speedup at the parallel run's quartiles (baseline at its median).
+                sp_lo, sp_hi = tseq / g.total_q75, tseq / g.total_q25
+                yerr = [sp - sp_lo, sp_hi - sp]
+                ax[0, col].errorbar(g.threads, sp, yerr=yerr, fmt="o-", capsize=3, label=fmtN(N))
+                ax[1, col].errorbar(g.threads, sp / g.threads,
+                                    yerr=[e / g.threads for e in yerr], fmt="o-", capsize=3,
+                                    label=fmtN(N))
+                for p, s, lo, hi in zip(g.threads, sp, sp_lo, sp_hi):
                     rows.append(dict(policy=policy, method=method, lookup=lk, N=N, threads=p,
-                                     speedup=round(s, 3), efficiency=round(s / p, 3)))
+                                     speedup=round(s, 3), speedup_q25=round(lo, 3),
+                                     speedup_q75=round(hi, 3), efficiency=round(s / p, 3)))
             if not par.empty:
                 ts = sorted(par.threads.unique())
                 ax[0, col].plot(ts, ts, "k--", lw=0.8, label="ideal")
@@ -76,13 +109,61 @@ def e2e(df, outdir, tag=""):
             ax[1, col].set_title(f"{method} — parallel efficiency")
             for r in range(2):
                 ax[r, col].set_xlabel("threads")
-                ax[r, col].set_xscale("log", base=2)
+                thread_axis(ax[r, col], ts_all)
                 ax[r, col].grid(alpha=0.3)
                 ax[r, col].legend(fontsize=8)
         ax[0, 0].set_ylabel("S(p) = T_seq / T_p")
         ax[1, 0].set_ylabel("E(p) = S(p) / p")
-        fig.suptitle(f"End-to-end speedup (policy={policy})")
+        fig.suptitle(f"End-to-end speedup (policy={policy}; bars = IQR over runs)")
         save(fig, outdir, f"speedup_{policy}{tag}.png")
+
+        # (Q2) per-stage speedup T_stage(seq, L2) / T_stage(omp, L3, parallel scan),
+        # plus the bandwidth the gather stage achieves.
+        sseq = seq[(seq.method == "systematic") & (seq.lookup == "L2")]
+        somp = omp[(omp.method == "systematic") & (omp.lookup == "L3") & (omp.scan == "par")]
+        if not sseq.empty and not somp.empty:
+            fig, axs = plt.subplots(2, 4, figsize=(17, 8))
+            axs = axs.ravel()
+            ts = sorted(somp.threads.unique())
+            for N, gN in somp.groupby("N"):
+                b = sseq[sseq.N == N]
+                if b.empty:
+                    continue
+                b = b.iloc[0]
+                gN = gN.sort_values("threads")
+                for si, st in enumerate(PAR_STAGES):
+                    ok = (gN[st] > 0) & (b[st] > 0)
+                    if not ok.any():
+                        continue
+                    s = b[st] / gN[st][ok]
+                    axs[si].plot(gN.threads[ok], s, "o-", ms=3, label=fmtN(N))
+                    for p, tp, sv in zip(gN.threads[ok], gN[st][ok], s):
+                        stage_rows.append(dict(policy=policy, N=N, threads=p,
+                                               stage=STAGE_LABEL.get(st, st), t_seq=b[st],
+                                               t_omp=tp, speedup=round(sv, 3)))
+                ok = gN.gather > 0
+                if ok.any():
+                    bw = GATHER_BYTES * N * gN.resample_count[ok] / gN.gather[ok] / 1e9
+                    axs[7].plot(gN.threads[ok], bw, "o-", ms=3, label=fmtN(N))
+                    for p, v in zip(gN.threads[ok], bw):
+                        stage_rows.append(dict(policy=policy, N=N, threads=p,
+                                               stage="gather_GBps", speedup=round(v, 3)))
+            for si, st in enumerate(PAR_STAGES):
+                axs[si].plot(ts, ts, "k--", lw=0.8, label="ideal")
+                axs[si].axhline(1.0, color="gray", lw=0.6)
+                axs[si].set_title(STAGE_LABEL.get(st, st))
+                axs[si].set_ylabel("T_seq / T_p")
+            axs[7].set_title(f"gather achieved bandwidth ({GATHER_BYTES} B/particle)")
+            axs[7].set_ylabel("GB/s")
+            for a in axs:
+                a.set_xlabel("threads")
+                thread_axis(a, ts_all)
+                a.grid(alpha=0.3)
+            axs[0].legend(fontsize=7)
+            axs[7].legend(fontsize=7)
+            fig.suptitle(f"Per-stage speedup, systematic: seq L2 vs omp L3 + parallel scan "
+                         f"(policy={policy})")
+            save(fig, outdir, f"stage_speedup_{policy}{tag}.png")
 
         # (Q2) stage breakdown: seq vs omp@max threads, systematic
         pmax = omp.threads.max() if not omp.empty else None
@@ -127,7 +208,7 @@ def e2e(df, outdir, tag=""):
             ax[1].set_ylabel("imbalance  max T_q / mean T_q")
             for a in ax:
                 a.set_xlabel("threads")
-                a.set_xscale("log", base=2)
+                thread_axis(a, ts_all)
                 a.grid(alpha=0.3)
                 a.legend(fontsize=8)
             fig.suptitle(f"Systematic ancestor lookup, {fmtN(Nmax)} (policy={policy})")
@@ -142,7 +223,7 @@ def e2e(df, outdir, tag=""):
                 if {"seq", "par"} <= set(piv.columns):
                     ax.plot(piv.index, piv["seq"] / piv["par"], "o-", label=fmtN(N))
             ax.axhline(1.0, color="k", lw=0.8)
-            ax.set_xscale("log", base=2)
+            thread_axis(ax, ts_all)
             ax.set_xlabel("threads")
             ax.set_ylabel("T_scan(serial) / T_scan(parallel)")
             ax.set_title(f"Parallel scan gain inside the filter (policy={policy})")
@@ -153,10 +234,15 @@ def e2e(df, outdir, tag=""):
     if rows:
         pd.DataFrame(rows).to_csv(os.path.join(outdir, f"speedup_table{tag}.csv"), index=False)
         print(f"[plot] wrote {os.path.join(outdir, f'speedup_table{tag}.csv')}")
+    if stage_rows:
+        path = os.path.join(outdir, f"stage_speedup{tag}.csv")
+        pd.DataFrame(stage_rows).to_csv(path, index=False)
+        print(f"[plot] wrote {path}")
 
 
 # ---------------------------------------------------------- micro-benchmark
 def resample_bench(df, outdir):
+    ts_all = sorted(df.threads.unique())
     # (Q4) scan crossover vs N
     sc = df[(df.op == "scan") & (df.dist == "uniform")]
     piv = sc.pivot_table(index=["threads", "N"], columns="variant", values="median_s").reset_index()
@@ -194,7 +280,7 @@ def resample_bench(df, outdir):
             ax[0, c].set_ylabel("median time [s]")
             ax[1, c].set_ylabel("imbalance  max T_q / mean T_q")
             for r in range(2):
-                ax[r, c].set_xscale("log", base=2)
+                thread_axis(ax[r, c], ts_all)
                 ax[r, c].set_xlabel("threads")
                 ax[r, c].grid(alpha=0.3)
                 ax[r, c].legend(fontsize=7)

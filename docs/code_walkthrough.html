@@ -1,0 +1,1149 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>程式碼逐行導讀：八個階段的循序版與 OpenMP 版</title>
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#F7F3EA,#17120E);--surface:light-dark(#FFFDF8,#211A14);--soft:light-dark(#EFE7D6,#2A2119);
+--line:light-dark(#E2D7C3,#3D3228);--ink:light-dark(#3B2F25,#EFE6D6);--muted:light-dark(#6E5E4E,#B8A892);
+--brown:light-dark(#8B5E3C,#D6A673);--deep:light-dark(#5A3E2B,#ECCDA2);--khaki:light-dark(#BFA97A,#8C7850);
+--note:light-dark(#F3EBD7,#2E2519);--warn:light-dark(#FBE9E3,#3A211B);--warnline:light-dark(#C9694A,#D98A6C);
+--good:light-dark(#E7F0E0,#1F2A1A);--goodline:light-dark(#4E8A3A,#6AA357);
+--c1:light-dark(#9A5A26,#C8824A);--c2:light-dark(#0E7FA3,#3A9EC2);--c3:light-dark(#B8860B,#D4A92A);--c4:light-dark(#8A4F96,#B28AC0);
+--sans:"Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif;
+--mono:"JetBrains Mono",Consolas,"SFMono-Regular",monospace}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.85 var(--sans);-webkit-font-smoothing:antialiased}
+.layout{display:grid;grid-template-columns:250px 1fr;gap:40px;max-width:1280px;margin:0 auto;padding:32px 24px 80px}
+@media (max-width:980px){.layout{grid-template-columns:1fr}nav.toc{position:static!important;max-height:none!important}}
+nav.toc{position:sticky;top:20px;align-self:start;max-height:calc(100vh - 40px);overflow:auto;font-size:14px;line-height:1.6;border-right:1px solid var(--line);padding-right:16px}
+nav.toc a{display:block;color:var(--muted);text-decoration:none;padding:3px 0}
+nav.toc a:hover{color:var(--brown)}
+nav.toc .sub{padding-left:14px}
+nav.toc b{display:block;color:var(--deep);margin:14px 0 4px}
+main{max-width:860px}
+h1,h2,h3,h4{color:var(--deep);margin:0;text-wrap:balance}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.15}
+h2{font-size:30px;line-height:1.25;margin:64px 0 14px;padding-top:18px;border-top:2px solid var(--line)}
+h3{font-size:21px;margin:34px 0 8px}
+h4{font-size:17px;margin:22px 0 6px;color:var(--brown)}
+p{margin:0 0 14px}
+a{color:var(--brown)}
+code{font-family:var(--mono);font-size:.88em;background:var(--soft);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+pre{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow:auto;font:13.5px/1.65 var(--mono);margin:10px 0 16px}
+pre code{background:none;padding:0;font-size:inherit}
+pre .cm{color:var(--muted);font-style:italic}
+pre .pg{color:var(--c2);font-weight:600}
+pre .hl{background:light-dark(#F6E7B8,#4A3A14);border-radius:3px}
+.file{font:12.5px var(--mono);color:var(--muted);margin:16px 0 -6px}
+.lead{font-size:18px;color:var(--muted);margin-top:12px}
+.math{background:var(--surface);border-left:4px solid var(--khaki);padding:12px 18px;margin:12px 0 16px;font-size:17.5px;line-height:2;font-family:"Cambria Math","Times New Roman",serif;overflow-x:auto}
+.math .lbl{font:13px var(--sans);color:var(--muted);margin-left:10px}
+.box{border-radius:10px;padding:12px 16px;margin:14px 0 18px;border:1px solid var(--line);background:var(--note)}
+.box.warn{background:var(--warn);border-color:var(--warnline)}
+.box.good{background:var(--good);border-color:var(--goodline)}
+.box b.t{display:block;color:var(--deep);margin-bottom:4px}
+table{border-collapse:collapse;width:100%;margin:10px 0 18px;font-size:15px;background:var(--surface)}
+th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+th{background:var(--soft);color:var(--deep);font-weight:700}
+td code{white-space:nowrap}
+details{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:8px 0}
+details summary{cursor:pointer;font-weight:700;color:var(--brown)}
+details[open] summary{margin-bottom:6px}
+.pipeline{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:16px 0}
+.pipeline span{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:14px}
+.pipeline span.rs{border-color:var(--khaki);background:var(--note)}
+.pipeline i{color:var(--muted);font-style:normal}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:760px){.two{grid-template-columns:1fr}}
+.two>div>pre{height:calc(100% - 26px)}
+.tag{display:inline-block;font-size:12px;padding:0 8px;border-radius:99px;background:var(--soft);color:var(--brown);font-weight:700;margin-right:6px;vertical-align:2px}
+/* L3 demo */
+.demo{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;margin:16px 0}
+.demo .ctl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;font-size:14px;margin-bottom:10px}
+.demo select,.demo button,.demo input{font:inherit;font-size:14px}
+.demo button{background:var(--soft);border:1px solid var(--line);border-radius:7px;padding:3px 12px;color:var(--ink);cursor:pointer}
+.demo button:hover{border-color:var(--brown)}
+.demo svg{width:100%;height:auto;display:block}
+.demo table{font-size:13.5px}
+.demo .legend{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="目錄">
+  <b>開始之前</b>
+  <a href="#how">怎麼讀這份文件</a>
+  <a href="#big">全貌：一個時間步發生什麼</a>
+  <a href="#sym">符號 ↔ 變數 總表</a>
+  <b>基礎</b>
+  <a href="#cpp">C++ 速成（只講會用到的）</a>
+  <a href="#omp">OpenMP 速成</a>
+  <a class="sub" href="#pfor">工具一：pfor</a>
+  <a class="sub" href="#tb">工具二：timed_blocks</a>
+  <a class="sub" href="#rng">為什麼要 counter-based 亂數</a>
+  <a class="sub" href="#par">par 旗標：循序版怎麼來的</a>
+  <b>八個階段</b>
+  <a href="#init">1. init 初始化</a>
+  <a href="#predict">2. predict 預測</a>
+  <a href="#weight">3. weight 加權</a>
+  <a href="#normalize">4. normalize 正規化</a>
+  <a class="sub" href="#decide">（插曲）要不要重抽樣</a>
+  <a href="#scan">5. scan 前綴和</a>
+  <a href="#sample">6. sample 樣本點</a>
+  <a href="#lookup">7. lookup 找祖先</a>
+  <a class="sub" href="#l1">L1 二分搜尋</a>
+  <a class="sub" href="#l2">L2 循序合併走訪</a>
+  <a class="sub" href="#l3">L3 平行合併走訪 ★</a>
+  <a class="sub" href="#l3speed">L3 比 L2 快幾倍</a>
+  <a class="sub" href="#l3demo">L3 互動示範</a>
+  <a href="#gather">8. gather 複製</a>
+  <b>收尾</b>
+  <a href="#summary">八階段總表</a>
+  <a href="#quiz">綜合自我檢查</a>
+</nav>
+
+<main>
+<header>
+  <h1>程式碼逐行導讀：八個階段的循序版與 OpenMP 版</h1>
+  <p class="lead">從 <code>src/filter.cpp</code>、<code>src/resample.cpp</code>、<code>include/pf/common.hpp</code> 出發，一行一行講 init、predict、weight、normalize、scan、sample、lookup、gather。</p>
+</header>
+
+<h2 id="how">怎麼讀這份文件</h2>
+<p>每個階段都用同一個順序講，讀熟一個之後其他的就很快：</p>
+<ol>
+  <li><b>直覺</b>：這個階段在粒子濾波裡負責什麼，用一句話說。</li>
+  <li><b>數學</b>：寫出公式。</li>
+  <li><b>對應表</b>：公式裡每個符號是程式裡的哪個變數。</li>
+  <li><b>循序版</b>：逐行解釋。</li>
+  <li><b>OpenMP 版</b>：多了什麼、少了什麼、為什麼這樣平行不會算錯。</li>
+  <li><b>自我檢查</b>：點開看答案前先自己想。</li>
+</ol>
+<div class="box"><b class="t">最重要的一個觀念先講</b>
+這份程式碼裡，大部分階段的循序版和 OpenMP 版是<b>同一個函式</b>，用參數 <code>bool par</code> 切換。<code>par=false</code> 就跑普通的 <code>for</code> 迴圈；<code>par=true</code> 就跑 <code>#pragma omp parallel for</code>。所以「迴圈裡面做什麼」兩版完全一樣，差別只在「迴圈怎麼分給執行緒」。只有 scan（<code>scan_seq</code>／<code>scan_par</code>）和 lookup（L2／L3）是真的寫了兩套不同演算法。</div>
+
+<h2 id="big">全貌：一個時間步發生什麼</h2>
+<p>主迴圈在 <code>src/filter.cpp:164</code>（<code>run_filter</code> 裡的 <code>for (int t = 0; t &lt; T; ++t)</code>）。init 只在最前面做一次，之後每個時間步 <code>t</code> 都做：</p>
+<div class="pipeline">
+  <span>predict</span><i>→</i><span>weight</span><i>→</i><span>normalize</span><i>→</i><span>要重抽樣嗎？</span><i>→ 是 →</i>
+  <span class="rs">scan</span><i>→</i><span class="rs">sample</span><i>→</i><span class="rs">lookup</span><i>→</i><span class="rs">gather</span>
+</div>
+<p>前三個是「讓每個粒子各自更新」，彼此獨立，很好平行。後四個（卡其色）合起來叫<b>重抽樣 (resampling)</b>：把權重小的粒子丟掉、權重大的粒子複製幾份。它需要「全部粒子的權重加總」這類全域資訊，所以比較難平行，也是這個專案研究的重點。</p>
+<p>用一句話描述整個濾波器：<b>N 個粒子是 N 個「目標可能在哪」的猜測</b>。predict 讓每個猜測照運動模型往前走一步；weight 用感測器量到的距離幫每個猜測打分數；normalize 把分數變成機率並算出估計值；重抽樣把爛猜測換成好猜測的複本。</p>
+
+<h2 id="sym">符號 ↔ 變數 總表</h2>
+<p>先把這張表放在旁邊。之後每個階段還會再列一次它用到的部分。</p>
+<table>
+<tr><th>數學符號</th><th>意思</th><th>程式裡</th><th>型別</th></tr>
+<tr><td>N</td><td>粒子數</td><td><code>N</code>（= <code>fc.N</code>，或 <code>p.size()</code>）</td><td><code>std::size_t</code></td></tr>
+<tr><td>i</td><td>粒子編號 0…N−1</td><td><code>i</code></td><td><code>std::size_t</code></td></tr>
+<tr><td>t</td><td>時間步 0…T−1</td><td><code>t</code>（注意：<code>scan_par</code> 裡的 <code>t</code> 是<b>執行緒編號</b>，不是時間！）</td><td><code>int</code></td></tr>
+<tr><td>(x<sup>i</sup>, y<sup>i</sup>, v<sub>x</sub><sup>i</sup>, v<sub>y</sub><sup>i</sup>)</td><td>第 i 個粒子的位置與速度</td><td><code>p.x[i]</code>, <code>p.y[i]</code>, <code>p.vx[i]</code>, <code>p.vy[i]</code>；函式裡常先取出指標 <code>x</code>, <code>y</code>, <code>vx</code>, <code>vy</code></td><td><code>double</code></td></tr>
+<tr><td>Δt</td><td>時間間隔</td><td><code>sc.dt</code> → 區域變數 <code>dt</code></td><td><code>double</code></td></tr>
+<tr><td>σ<sub>p</sub>, σ<sub>v</sub></td><td>濾波器的過程雜訊標準差（位置、速度）</td><td><code>model.sigma_pos</code>, <code>model.sigma_vel</code> → <code>sp</code>, <code>sv</code></td><td><code>double</code></td></tr>
+<tr><td>M, j</td><td>地標數、地標編號</td><td><code>M</code> = <code>s.M()</code>, <code>j</code></td><td><code>int</code></td></tr>
+<tr><td>ℓ<sub>j</sub> = (ℓ<sub>x,j</sub>, ℓ<sub>y,j</sub>)</td><td>第 j 個地標位置</td><td><code>lx[j]</code>, <code>ly[j]</code></td><td><code>double</code></td></tr>
+<tr><td>z<sub>t,j</sub></td><td>時間 t 量到「目標到地標 j 的距離」</td><td><code>z[j]</code>，其中 <code>z = s.obs(t)</code></td><td><code>double</code></td></tr>
+<tr><td>σ<sub>r</sub></td><td>距離量測雜訊標準差</td><td><code>s.cfg.sigma_range</code></td><td><code>double</code></td></tr>
+<tr><td>log w<sup>i</sup></td><td>粒子 i 的對數權重</td><td><code>logw[i]</code></td><td><code>double</code></td></tr>
+<tr><td>w<sup>i</sup></td><td>粒子 i 的正規化權重（總和 = 1）</td><td><code>w[i]</code></td><td><code>double</code></td></tr>
+<tr><td>N<sub>eff</sub></td><td>有效樣本數 (ESS)</td><td><code>nr.ess</code></td><td><code>double</code></td></tr>
+<tr><td>(x̂, ŷ)</td><td>位置估計值</td><td><code>nr.ex</code>, <code>nr.ey</code></td><td><code>double</code></td></tr>
+<tr><td>C<sub>i</sub></td><td>權重的累積和 (CDF)</td><td><code>C[i]</code></td><td><code>double</code></td></tr>
+<tr><td>u<sub>k</sub></td><td>第 k 個樣本點，落在 [0,1)</td><td><code>u[k]</code></td><td><code>double</code></td></tr>
+<tr><td>a<sub>k</sub></td><td>第 k 個新粒子的「祖先」編號</td><td><code>a[k]</code></td><td><code>std::int32_t</code></td></tr>
+<tr><td>P, q</td><td>執行緒數、執行緒編號</td><td><code>nt</code>／<code>num_threads()</code>，<code>t</code>／<code>thread_id()</code></td><td><code>int</code></td></tr>
+</table>
+
+<!-- ============================================================ C++ -->
+<h2 id="cpp">C++ 速成（只講這份程式會用到的）</h2>
+
+<h3>1. 陣列、<code>std::vector</code>、指標、<code>.data()</code></h3>
+<p><code>std::vector&lt;double&gt; w(N);</code> 是一個「長度 N、裡面裝 double 的動態陣列」，可以用 <code>w[i]</code> 讀寫第 i 格。</p>
+<p><code>double* x</code> 是<b>指標</b>：它存的是「某塊記憶體的開頭位址」。指標也能寫 <code>x[i]</code>，意思是「從開頭往後數第 i 個 double」。<code>p.x.data()</code> 就是把 vector 內部那塊記憶體的開頭位址拿出來。</p>
+<pre><code>double *x = p.x.data();   <span class="cm">// x 指向 p.x 的第 0 格</span>
+x[i] += 1.0;              <span class="cm">// 等同 p.x[i] += 1.0，改的是同一塊記憶體</span></code></pre>
+<p>程式一開始幾乎都會先做這件事，理由有二：寫起來比 <code>p.x[i]</code> 短；而且等一下要把它「複製」進 lambda（見第 5 點），複製一個指標只是複製一個位址，便宜又不會複製整個陣列。</p>
+
+<h3>2. <code>const</code></h3>
+<p><code>const double* w</code> 表示「透過 w 只能讀不能寫」。看到函式參數是 <code>const</code>，就知道這個函式不會改它，例如 <code>scan_seq(const double* w, double* C, ...)</code>：讀 w、寫 C。這對判斷平行安不安全很有用：<b>只讀的資料，大家一起讀永遠安全。</b></p>
+
+<h3>3. <code>std::size_t</code>、<code>std::ptrdiff_t</code>、<code>static_cast</code></h3>
+<p><code>std::size_t</code> 是「不會是負數的整數」，專門拿來當陣列索引和大小。<code>std::ptrdiff_t</code> 是「可以是負數」的版本。<code>static_cast&lt;double&gt;(N)</code> 就是明確地把 N 轉型成 double（不轉的話 <code>1 / N</code> 會變成整數除法 = 0）。程式裡一大堆 <code>static_cast</code>，讀的時候可以直接忽略，它們只是型別轉換。</p>
+
+<h3>4. 參考 <code>&amp;</code></h3>
+<p><code>void predict(bool par, Particles&amp; p, ...)</code> 裡的 <code>Particles&amp; p</code> 是「呼叫者那個 Particles 本人」，不是複本。函式裡改 p，呼叫者看到的也變了。<code>const Particles&amp; in</code> 則是「本人，但只讀」，用來避免複製大陣列。</p>
+
+<h3>5. Lambda（匿名函式）——這份程式碼的關鍵</h3>
+<pre><code>pfor(par, N, [=](std::size_t i) {
+  x[i] = x0 + ps * z0;
+});</code></pre>
+<p><code>[=](std::size_t i) { ... }</code> 是一個「沒有名字的函式」，參數是 i。可以想成：</p>
+<pre><code>void 某個函式(std::size_t i) { x[i] = x0 + ps * z0; }</code></pre>
+<p>前面的 <code>[=]</code> 叫 <b>capture</b>：把外面用到的變數（<code>x</code>、<code>x0</code>、<code>ps</code>…）<b>複製一份</b>帶進函式。注意 <code>x</code> 是指標，複製的是位址，所以 lambda 裡寫 <code>x[i]</code> 還是寫到原本那個陣列。</p>
+<p>然後把這個 lambda 交給 <code>pfor</code>，<code>pfor</code> 會對每個 i 呼叫它一次。這樣「迴圈主體」只寫一遍，循序或平行由 <code>pfor</code> 決定。</p>
+
+<h3>6. <code>template &lt;class F&gt;</code></h3>
+<p><code>pfor</code> 的定義是 <code>template &lt;class F&gt; void pfor(bool par, std::size_t n, F&amp;&amp; body)</code>。意思是「body 可以是任何型別，只要能用 <code>body(i)</code> 呼叫」。每個 lambda 都有自己獨一無二的型別，所以需要 template 才能接。你只要知道：<b>F 就是「那個 lambda」</b>。</p>
+
+<h3>7. <code>struct Particles</code>：Structure of Arrays</h3>
+<pre><code>struct Particles {
+  std::vector&lt;double&gt; x, y, vx, vy;   <span class="cm">// 四條各長 N 的陣列</span>
+};</code></pre>
+<p>不是「N 個粒子，每個粒子有 4 個欄位」（Array of Structures），而是「4 條陣列，每條 N 格」。好處：迴圈掃 <code>x[0], x[1], x[2]…</code> 時記憶體是連續的，快取和 SIMD 都比較吃得開。</p>
+
+<h3>8. <code>#ifdef _OPENMP</code> 和 <code>#pragma</code></h3>
+<p><code>#pragma omp ...</code> 是給編譯器看的「指示」。編譯時有加 <code>-fopenmp</code>（見 <code>Makefile</code>）它才有作用；沒加的話編譯器直接忽略它，迴圈就是普通迴圈。<code>#ifdef _OPENMP</code> 則是「如果有開 OpenMP 才編譯這段」，<code>include/pf/common.hpp</code> 裡用它包住 <code>omp_get_thread_num()</code> 這類函式，讓沒有 OpenMP 也能編譯。</p>
+
+<!-- ============================================================ OpenMP -->
+<h2 id="omp">OpenMP 速成</h2>
+
+<h3>Fork–join 模型</h3>
+<p>程式平常只有一條執行緒在跑（主執行緒）。遇到 <code>#pragma omp parallel</code> 時，它會<b>分岔 (fork)</b> 出 P 條執行緒（P 預設 = CPU 核心數，可用環境變數 <code>OMP_NUM_THREADS</code> 設），大家一起跑後面那個 <code>{ }</code> 區塊；區塊結束時大家<b>會合 (join)</b>，又剩主執行緒一條。</p>
+<pre><code><span class="pg">#pragma omp parallel</span>
+{
+  int t = omp_get_thread_num();    <span class="cm">// 我是第幾條：0, 1, ..., P-1</span>
+  int nt = omp_get_num_threads();  <span class="cm">// 總共幾條：P</span>
+  printf("hello from %d of %d\n", t, nt);   <span class="cm">// 會印 P 次，順序不固定</span>
+}   <span class="cm">// ← 這裡大家等齊才往下走（隱含的 barrier）</span></code></pre>
+
+<h3>共享 (shared) 與私有 (private)</h3>
+<p>這是寫 OpenMP 最容易出錯的地方，規則記兩條就夠：</p>
+<ul>
+  <li>在平行區塊<b>外面</b>宣告的變數 → 所有執行緒<b>共用同一個</b>（shared）。</li>
+  <li>在平行區塊<b>裡面</b>宣告的變數（包含 lambda 裡的區域變數、<code>omp for</code> 的迴圈變數）→ 每條執行緒<b>各有一份</b>（private）。</li>
+</ul>
+<p><b>Race condition（競爭）</b>：兩條以上執行緒同時寫同一個共享變數（或一條寫、一條讀），結果就看誰先誰後，每次跑都可能不同。例如：</p>
+<pre><code>double S = 0;
+<span class="pg">#pragma omp parallel for</span>
+for (int i = 0; i &lt; n; ++i) S += w[i];   <span class="cm">// ✗ 錯！大家同時讀改寫同一個 S</span></code></pre>
+<p><code>S += w[i]</code> 其實是「讀 S → 加 → 寫回 S」三步，兩條執行緒交錯時會把對方的結果蓋掉。解法是下面的 <code>reduction</code>。</p>
+<div class="box good"><b class="t">判斷平行安全的萬用問題</b>
+「每條執行緒<b>寫</b>的位置，有沒有可能被別條執行緒<b>讀或寫</b>？」如果每個 i 只寫 <code>x[i]</code>、<code>w[i]</code> 這種「自己那一格」，答案是沒有，就安全。這份程式碼幾乎每個階段都是用這個方式保證正確。</div>
+
+<h3><code>#pragma omp parallel for schedule(static)</code></h3>
+<p>把緊接著的那個 <code>for</code> 迴圈的迭代<b>切成 P 段連續區間</b>，每條執行緒做一段。<code>schedule(static)</code> 表示「事先平均切好、不會動態調整」：n = 100、P = 4 時，執行緒 0 做 0–24，1 做 25–49，2 做 50–74，3 做 75–99。迴圈結束有隱含的 barrier。</p>
+
+<h3><code>reduction(+ : S)</code></h3>
+<pre><code>double S = 0;
+<span class="pg">#pragma omp parallel for reduction(+ : S)</span>
+for (int i = 0; i &lt; n; ++i) S += w[i];   <span class="cm">// ✓ 正確</span></code></pre>
+<p>OpenMP 幫每條執行緒準備一個<b>私有的 S</b>（初值是加法的單位元素 0），各自加自己那段；迴圈結束後再把 P 個私有 S 和原本的 S 加起來。<code>reduction(max : lmax)</code> 同理，私有初值是「最小可能值」，最後取最大。</p>
+<div class="box warn"><b class="t">reduction 不保證逐位元相同</b>
+浮點數加法沒有結合律：(a+b)+c 和 a+(b+c) 的最後幾個位元可能不同。reduction 最後合併 P 個部分和的順序、以及每條執行緒負責的範圍都會因 P 而改變，所以平行版的 S 和循序版的 S 可能差 10<sup>−16</sup> 等級。<code>apps/test_correctness.cpp</code> 對 normalize 和 scan 用「誤差 &lt; 1e-12」檢查，而不是要求完全相等，就是這個原因。</div>
+
+<h3><code>#pragma omp barrier</code> 與 <code>#pragma omp single</code></h3>
+<ul>
+  <li><code>barrier</code>：在平行區塊裡設一個「集合點」，所有執行緒都到了才一起往下走。</li>
+  <li><code>single</code>：接下來的區塊只讓<b>其中一條</b>執行緒做，其他人跳過；區塊結束有隱含 barrier（別人會等它做完）。</li>
+</ul>
+<p>這兩個只在 <a href="#scan">scan_par</a> 用到。</p>
+
+<h3 id="pfor">工具一：<code>pfor</code>（<code>include/pf/common.hpp:50</code>）</h3>
+<p>幾乎所有「每個粒子各做各的」階段都透過它跑：</p>
+<div class="file">include/pf/common.hpp:49</div>
+<pre><code>template &lt;class F&gt;
+inline void pfor(bool par, std::size_t n, F&amp;&amp; body) {
+  if (par) {
+    const std::ptrdiff_t m = static_cast&lt;std::ptrdiff_t&gt;(n);
+<span class="pg">#pragma omp parallel for schedule(static)</span>
+    for (std::ptrdiff_t i = 0; i &lt; m; ++i) body(static_cast&lt;std::size_t&gt;(i));
+  } else {
+    for (std::size_t i = 0; i &lt; n; ++i) body(i);
+  }
+}</code></pre>
+<ul>
+  <li><code>par == false</code>：普通迴圈，i 從 0 到 n−1 呼叫 <code>body(i)</code>。完全沒有 OpenMP 的開銷，這就是<b>循序基準 (baseline)</b>。</li>
+  <li><code>par == true</code>：同一個迴圈加上 <code>omp parallel for</code>。迴圈變數用有號的 <code>ptrdiff_t</code>，是因為舊版 OpenMP 規定 <code>for</code> 迴圈變數要是有號整數。</li>
+  <li>所以 <b>body 裡面寫什麼，兩版一模一樣</b>。</li>
+</ul>
+
+<h3 id="tb">工具二：<code>timed_blocks</code>（<code>include/pf/common.hpp:64</code>）</h3>
+<p>lookup 和 gather 用它，因為除了平行跑之外，還想<b>量每條執行緒各花多久</b>，算負載不平衡。</p>
+<div class="file">include/pf/common.hpp:63</div>
+<pre><code>template &lt;class F&gt;
+inline double timed_blocks(std::size_t n, F&amp;&amp; body) {
+  const int P = max_threads();
+  std::vector&lt;double&gt; busy(P, 0.0);           <span class="cm">// 每條執行緒一格，記忙了多久（shared）</span>
+  int used = 1;
+<span class="pg">#pragma omp parallel</span>                         <span class="cm">// 注意：沒有 for！每條執行緒都跑整個區塊</span>
+  {
+    const int t = thread_id();                <span class="cm">// 我是第 t 條（private）</span>
+    const int nt = num_threads();             <span class="cm">// 共 nt 條</span>
+    if (t == 0) used = nt;
+    const std::size_t b = n * t / nt;         <span class="cm">// 我負責 [b, e)</span>
+    const std::size_t e = n * (t + 1) / nt;
+    const double t0 = wall_time();
+    body(b, e);                               <span class="cm">// 做我那一段</span>
+    busy[t] = wall_time() - t0;               <span class="cm">// 只寫自己那一格 → 無 race</span>
+  }
+  <span class="cm">// 不平衡比 = 最慢的那條 / 平均</span>
+  ... return mx / (sum / used);
+}</code></pre>
+<p>和 <code>pfor</code> 的差別：</p>
+<ul>
+  <li><code>pfor</code> 的 body 收<b>一個 i</b>；<code>timed_blocks</code> 的 body 收<b>一段區間 [b, e)</b>。L3 需要「我這段從哪裡開始」這個資訊（要先做一次二分搜尋），所以必須拿到整段。</li>
+  <li>它自己算 <code>b = n·q/P</code>、<code>e = n·(q+1)/P</code>，切法和 <code>schedule(static)</code> 一樣：連續、平均。</li>
+  <li>回傳值 <b>不平衡比</b> = max<sub>q</sub> T<sub>q</sub> ／ mean<sub>q</sub> T<sub>q</sub>。1.0 是完美平衡；2.0 表示最慢那條花了平均的兩倍時間，其他人都在等它。</li>
+</ul>
+<div class="math">區間：[ b<sub>q</sub>, e<sub>q</sub> ) = [ ⌊N·q/P⌋, ⌊N·(q+1)/P⌋ )　　不平衡比 = max<sub>q</sub> T<sub>q</sub> ／ ( (1/P) Σ<sub>q</sub> T<sub>q</sub> )</div>
+
+<h3 id="rng">為什麼要 counter-based 亂數（<code>include/pf/rng.hpp</code>）</h3>
+<p>predict 和 init 每個粒子都要抽高斯亂數。一般的亂數產生器（如 <code>std::mt19937</code>）有<b>內部狀態</b>，每抽一次狀態就變。如果 P 條執行緒共用一個，會 race；就算加鎖，誰先抽到哪個數也每次不同，循序版和平行版的結果就對不起來。</p>
+<p>這份程式用的是「亂數 = 雜湊(種子, 用途, 時間步, 粒子編號, 第幾次抽)」：</p>
+<pre><code>const CounterRNG rng(seed, kPredict, t);   <span class="cm">// 綁定 (種子, 用途, 時間步)</span>
+rng.normal2(i, 0, z0, z1);                  <span class="cm">// 粒子 i 的第 0 對高斯數</span>
+rng.normal2(i, 1, z2, z3);                  <span class="cm">// 粒子 i 的第 1 對高斯數</span></code></pre>
+<p><code>CounterRNG</code> 沒有會改變的狀態（成員只有一個 <code>const</code> 的 <code>base_</code>），所以「粒子 i 在時間 t 拿到的亂數」<b>只跟 i 和 t 有關、跟哪條執行緒算它無關</b>。結果：init、predict、weight 的平行版和循序版<b>逐位元相同</b>。</p>
+<p><code>normal2</code> 用 Box–Muller 從兩個均勻數 u<sub>1</sub>, u<sub>2</sub> 變出兩個標準常態數：</p>
+<div class="math">r = √(−2 ln u<sub>1</sub>),　θ = 2π u<sub>2</sub>,　z<sub>0</sub> = r cos θ,　z<sub>1</sub> = r sin θ</div>
+
+<h3 id="par">par 旗標：循序版是怎麼來的</h3>
+<p><code>run_filter</code> 裡 <code>const bool par = fc.parallel;</code>，然後每個階段都把 <code>par</code> 傳進去。另外 <code>sanitize()</code>（<code>src/filter.cpp:17</code>）會在循序模式下自動改兩件事：</p>
+<ul>
+  <li>scan 強制用 <code>scan_seq</code>（<code>scan_par</code> 永遠會開平行區域，循序模式不該有）。</li>
+  <li>lookup 的 L3 換成 L2（L3 就是「L2 切成 P 段平行做」，P = 1 時本來就是 L2）。</li>
+</ul>
+<p>以及：multinomial 的樣本點沒排序，只能用 L1（理由在 <a href="#lookup">lookup</a> 講）。</p>
+
+<!-- ============================================================ init -->
+<h2 id="init">1. init：初始化粒子雲</h2>
+<p><b>直覺</b>：一開始不知道目標確切在哪，只知道「大概在 (x<sub>0</sub>, y<sub>0</sub>) 附近、速度大概是 (v<sub>x0</sub>, v<sub>y0</sub>)」。所以在這附近撒 N 個點，每個點權重一樣。</p>
+
+<h3>數學</h3>
+<div class="math">
+x<sub>0</sub><sup>i</sup> = x<sub>0</sub> + σ<sub>pos</sub> ε<sub>0</sub>,　y<sub>0</sub><sup>i</sup> = y<sub>0</sub> + σ<sub>pos</sub> ε<sub>1</sub>,　v<sub>x,0</sub><sup>i</sup> = v<sub>x0</sub> + σ<sub>vel</sub> ε<sub>2</sub>,　v<sub>y,0</sub><sup>i</sup> = v<sub>y0</sub> + σ<sub>vel</sub> ε<sub>3</sub>,　ε<sub>·</sub> ~ 𝒩(0,1)<br>
+w<sub>0</sub><sup>i</sup> = 1/N,　log w<sub>0</sub><sup>i</sup> = −log N
+</div>
+
+<h3>對應表</h3>
+<table>
+<tr><th>數學</th><th>程式</th><th>從哪來</th></tr>
+<tr><td>x<sub>0</sub>, y<sub>0</sub>, v<sub>x0</sub>, v<sub>y0</sub></td><td><code>x0, y0, vx0, vy0</code></td><td><code>sc.x0</code> 等（情境的起點）</td></tr>
+<tr><td>σ<sub>pos</sub>, σ<sub>vel</sub></td><td><code>ps</code>, <code>vs</code></td><td><code>fc.prior_pos_std</code> = 5.0, <code>fc.prior_vel_std</code> = 0.5</td></tr>
+<tr><td>ε<sub>0..3</sub></td><td><code>z0, z1, z2, z3</code></td><td><code>rng.normal2(i, 0/1, …)</code>，stream = <code>kInit</code></td></tr>
+<tr><td>−log N, 1/N</td><td><code>lw0</code>, <code>w0</code></td><td>迴圈外先算好</td></tr>
+</table>
+
+<h3>程式碼</h3>
+<div class="file">src/filter.cpp:37</div>
+<pre><code>void init_particles(bool par, Particles&amp; p, double* logw, double* w,
+                    const SimConfig&amp; sc, const FilterConfig&amp; fc) {
+  const std::size_t N = p.size();
+  double *x = p.x.data(), *y = p.y.data(), *vx = p.vx.data(), *vy = p.vy.data();  <span class="cm">// ① 取指標</span>
+  const CounterRNG rng(fc.seed, kInit, 0);                                         <span class="cm">// ② 亂數產生器</span>
+  const double ps = fc.prior_pos_std, vs = fc.prior_vel_std;
+  const double lw0 = -std::log(static_cast&lt;double&gt;(N)), w0 = 1.0 / static_cast&lt;double&gt;(N);  <span class="cm">// ③ 常數先算</span>
+  const double x0 = sc.x0, y0 = sc.y0, vx0 = sc.vx0, vy0 = sc.vy0;
+  pfor(par, N, [=](std::size_t i) {                <span class="cm">// ④ 對每個粒子 i</span>
+    double z0, z1, z2, z3;                         <span class="cm">//    區域變數 → 每條執行緒私有</span>
+    rng.normal2(i, 0, z0, z1);
+    rng.normal2(i, 1, z2, z3);
+    x[i] = x0 + ps * z0;                           <span class="cm">//    只寫第 i 格</span>
+    y[i] = y0 + ps * z1;
+    vx[i] = vx0 + vs * z2;
+    vy[i] = vy0 + vs * z3;
+    logw[i] = lw0;
+    w[i] = w0;
+  });
+}</code></pre>
+<p>逐步看：</p>
+<ol>
+  <li>①：把四條陣列的開頭位址拿出來，lambda 等一下會用 <code>[=]</code> 把這四個指標複製進去。</li>
+  <li>②：建立亂數產生器。注意它在迴圈<b>外面</b>建一次，迴圈裡只「查詢」它（<code>normal2</code> 是 <code>const</code> 函式，不改內部狀態），所以大家共用也安全。</li>
+  <li>③：<code>log</code> 和除法很貴，不該在迴圈裡做 N 次，先算好。</li>
+  <li>④：每個 i 抽 4 個高斯數、填 6 個陣列的第 i 格。</li>
+</ol>
+
+<h3>循序版 vs OpenMP 版</h3>
+<p>同一個函式。<code>par=false</code> 時 <code>pfor</code> 跑普通迴圈；<code>par=true</code> 時是 <code>omp parallel for schedule(static)</code>，每條執行緒拿一段連續的 i。</p>
+<p><b>為什麼平行安全</b>：每個 i 只寫 <code>x[i], y[i], vx[i], vy[i], logw[i], w[i]</code>，不同的 i 寫不同格子；讀的 <code>x0, ps, rng…</code> 都是唯讀。<code>z0..z3</code> 宣告在 lambda 裡，每條執行緒各一份。沒有任何共享寫入 → 沒有 race。</p>
+<p><b>為什麼結果逐位元相同</b>：粒子 i 拿到的亂數只由 (seed, kInit, 0, i) 決定，跟哪條執行緒算無關。</p>
+<details><summary>自我檢查：如果把 <code>double z0, z1, z2, z3;</code> 移到 <code>pfor</code> 外面（lambda 用 <code>[&amp;]</code> 捕捉），會怎樣？</summary>
+那四個變數變成所有執行緒<b>共享</b>的。執行緒 A 剛把 z0 填好，執行緒 B 可能馬上覆蓋掉，A 接著讀到的是 B 的亂數 → race，結果錯而且每次不同。（若用 <code>[=]</code> 捕捉則根本編譯不過，因為被複製進 lambda 的變數預設是唯讀的。）</details>
+
+<!-- ============================================================ predict -->
+<h2 id="predict">2. predict：照運動模型往前走一步</h2>
+<p><b>直覺</b>：假設目標是「等速度直線運動，外加一點隨機擾動」。每個粒子按自己的速度往前走 Δt，再加一點雜訊，代表「我們對運動模型不完全有信心」。</p>
+
+<h3>數學（提案中的式 1：等速度模型）</h3>
+<div class="math">
+x<sub>t</sub><sup>i</sup> = x<sub>t−1</sub><sup>i</sup> + Δt · v<sub>x,t−1</sub><sup>i</sup> + σ<sub>p</sub> ε<sub>0</sub><br>
+y<sub>t</sub><sup>i</sup> = y<sub>t−1</sub><sup>i</sup> + Δt · v<sub>y,t−1</sub><sup>i</sup> + σ<sub>p</sub> ε<sub>1</sub><br>
+v<sub>x,t</sub><sup>i</sup> = v<sub>x,t−1</sub><sup>i</sup> + σ<sub>v</sub> ε<sub>2</sub>,　v<sub>y,t</sub><sup>i</sup> = v<sub>y,t−1</sub><sup>i</sup> + σ<sub>v</sub> ε<sub>3</sub>,　ε<sub>·</sub> ~ 𝒩(0,1)
+</div>
+<p>這叫 <b>bootstrap 粒子濾波</b>：用運動模型本身當「提議分布 (proposal)」來產生新粒子。它的好處是下一步的權重更新會變得很簡單（只剩似然函數），見 weight。</p>
+
+<h3>對應表</h3>
+<table>
+<tr><th>數學</th><th>程式</th><th>備註</th></tr>
+<tr><td>Δt</td><td><code>dt</code> = <code>sc.dt</code></td><td>預設 1.0</td></tr>
+<tr><td>σ<sub>p</sub>, σ<sub>v</sub></td><td><code>sp</code>, <code>sv</code> = <code>sc.sigma_pos</code>, <code>sc.sigma_vel</code></td><td>這裡的 <code>sc</code> 是 <code>run_filter</code> 裡的 <code>model</code>：cv 情境等於真實雜訊；u／heart 情境用較大的 <code>s.q_pos, s.q_vel</code>，讓等速模型也跟得上轉彎</td></tr>
+<tr><td>ε<sub>0..3</sub></td><td><code>z0..z3</code></td><td>stream = <code>kPredict</code>，step = <code>t</code>：每個時間步的亂數都不同</td></tr>
+<tr><td>x<sub>t−1</sub><sup>i</sup> → x<sub>t</sub><sup>i</sup></td><td><code>x[i] += …</code></td><td><b>就地更新</b>：同一個陣列，舊值被新值蓋掉</td></tr>
+</table>
+
+<h3>程式碼</h3>
+<div class="file">src/filter.cpp:59</div>
+<pre><code>void predict(bool par, Particles&amp; p, const SimConfig&amp; sc, std::uint64_t seed, int t) {
+  double *x = p.x.data(), *y = p.y.data(), *vx = p.vx.data(), *vy = p.vy.data();
+  const CounterRNG rng(seed, kPredict, static_cast&lt;std::uint64_t&gt;(t));
+  const double dt = sc.dt, sp = sc.sigma_pos, sv = sc.sigma_vel;
+  pfor(par, p.size(), [=](std::size_t i) {
+    double z0, z1, z2, z3;
+    rng.normal2(i, 0, z0, z1);
+    rng.normal2(i, 1, z2, z3);
+<span class="hl">    x[i] += dt * vx[i] + sp * z0;  // uses v_{t-1}</span>
+<span class="hl">    y[i] += dt * vy[i] + sp * z1;</span>
+    vx[i] += sv * z2;
+    vy[i] += sv * z3;
+  });
+}</code></pre>
+<p>注意<b>順序</b>：先更新 <code>x[i]</code>（此時 <code>vx[i]</code> 還是舊的 v<sub>t−1</sub>），再更新 <code>vx[i]</code>。如果把兩行對調，位置就會用到新速度，那就不是式 1 了。程式裡的註解 <code>uses v_{t-1}</code> 就是在提醒這件事。</p>
+
+<h3>循序版 vs OpenMP 版</h3>
+<p>和 init 完全同一種模式：<code>pfor</code> 切換。粒子 i 只讀寫自己的 <code>x[i], y[i], vx[i], vy[i]</code>，不同粒子之間沒有任何資料往來 → 「易平行 (embarrassingly parallel)」。</p>
+<p>這個階段每個粒子要算 4 個高斯數（2 次 <code>log</code>、2 次 <code>sqrt</code>、2 次 <code>cos</code>、2 次 <code>sin</code>、一堆雜湊），屬於<b>計算密集</b>，所以平行加速通常很好。</p>
+<details><summary>自我檢查：predict 為什麼可以「就地」改 x[i]，但 gather 卻必須寫到另一個陣列？</summary>
+predict 的新 x[i] 只依賴舊的 x[i] 和 vx[i]，也就是「自己那一格」；寫完自己那格，沒有別人會再讀它。gather 的新 x[k] = 舊 x[a<sub>k</sub>]，讀的是「別人那一格」；如果就地寫，可能把某個還沒被複製的祖先先蓋掉了。詳見 <a href="#gather">gather</a>。</details>
+
+<!-- ============================================================ weight -->
+<h2 id="weight">3. weight：用量測幫每個粒子打分數</h2>
+<p><b>直覺</b>：感測器量到「目標離地標 j 的距離是 z<sub>j</sub>」。對每個粒子，算它離地標 j 的真實距離 h<sub>j</sub>，跟 z<sub>j</sub> 差多少。差越小 → 這個粒子越可能是對的 → 分數越高。</p>
+
+<h3>數學（式 2 量測模型、式 3 權重更新）</h3>
+<p>量測模型：每個距離都有獨立的高斯雜訊</p>
+<div class="math">z<sub>t,j</sub> = h<sub>j</sub>(x<sub>t</sub>) + n<sub>j</sub>,　h<sub>j</sub>(x) = √((x − ℓ<sub>x,j</sub>)² + (y − ℓ<sub>y,j</sub>)²),　n<sub>j</sub> ~ 𝒩(0, σ<sub>r</sub>²)</div>
+<p>似然函數是 M 個高斯的乘積：</p>
+<div class="math">p(z<sub>t</sub> | x<sub>t</sub><sup>i</sup>) = ∏<sub>j=1</sub><sup>M</sup> (1/√(2π)σ<sub>r</sub>) · exp( −(z<sub>t,j</sub> − h<sub>j</sub>(x<sub>t</sub><sup>i</sup>))² / (2σ<sub>r</sub>²) )</div>
+<p>Bootstrap 濾波的權重更新是「舊權重 × 似然」：w<sub>t</sub><sup>i</sup> ∝ w<sub>t−1</sub><sup>i</sup> · p(z<sub>t</sub> | x<sub>t</sub><sup>i</sup>)。取 log 後乘法變加法，常數項（1/√(2π)σ<sub>r</sub>）對所有粒子都一樣，正規化時會消掉，直接丟掉：</p>
+<div class="math">log w<sub>t</sub><sup>i</sup> = log w<sub>t−1</sub><sup>i</sup> − (1 / 2σ<sub>r</sub>²) · Σ<sub>j=1</sub><sup>M</sup> ( z<sub>t,j</sub> − h<sub>j</sub>(x<sub>t</sub><sup>i</sup>) )²　<span class="lbl">（式 3，log 形式）</span></div>
+<div class="box"><b class="t">為什麼要用 log？</b>
+6 個地標、每個差 5 個 σ 的話，exp(−6·12.5) = exp(−75) ≈ 10<sup>−33</sup>；粒子再離譜一點就會變成 exp(−800)，比 double 能表示的最小正數還小，直接變 0（underflow）。全部粒子都變 0 的話就沒辦法正規化了。存 log 只是存 −75、−800 這種普通的數字，完全不會 underflow。真正取 exp 的時機留到 normalize，而且會先減掉最大值（見下一節）。</div>
+
+<h3>對應表</h3>
+<table>
+<tr><th>數學</th><th>程式</th></tr>
+<tr><td>x<sub>t</sub><sup>i</sup>, y<sub>t</sub><sup>i</sup></td><td><code>x[i]</code>, <code>y[i]</code>（predict 剛更新完的）</td></tr>
+<tr><td>ℓ<sub>x,j</sub>, ℓ<sub>y,j</sub></td><td><code>lx[j]</code>, <code>ly[j]</code>（= <code>s.lx</code>, <code>s.ly</code>）</td></tr>
+<tr><td>z<sub>t,j</sub></td><td><code>z[j]</code>，<code>z = s.obs(t)</code> 指向 <code>s.z[t*M]</code></td></tr>
+<tr><td>x − ℓ<sub>x,j</sub>, y − ℓ<sub>y,j</sub></td><td><code>dx</code>, <code>dy</code></td></tr>
+<tr><td>z<sub>t,j</sub> − h<sub>j</sub></td><td><code>d</code></td></tr>
+<tr><td>Σ<sub>j</sub> (…)²</td><td><code>acc</code></td></tr>
+<tr><td>1 / 2σ<sub>r</sub>²</td><td><code>inv2s2</code></td></tr>
+<tr><td>log w<sub>t−1</sub><sup>i</sup> → log w<sub>t</sub><sup>i</sup></td><td><code>logw[i] -= …</code>（就地更新）</td></tr>
+</table>
+
+<h3>程式碼</h3>
+<div class="file">src/filter.cpp:75</div>
+<pre><code>void weight(bool par, const Particles&amp; p, const Scenario&amp; s, int t, double* logw) {
+  const double *x = p.x.data(), *y = p.y.data();
+  const double *lx = s.lx.data(), *ly = s.ly.data(), *z = s.obs(t);
+  const int M = s.M();
+  const double inv2s2 = 1.0 / (2.0 * s.cfg.sigma_range * s.cfg.sigma_range);
+  pfor(par, p.size(), [=](std::size_t i) {
+    double acc = 0.0;                         <span class="cm">// Σ_j 的累加器，每個 i 自己一個</span>
+    for (int j = 0; j &lt; M; ++j) {             <span class="cm">// 內層：跑過 M 個地標（循序）</span>
+      const double dx = x[i] - lx[j], dy = y[i] - ly[j];
+      const double d = z[j] - std::sqrt(dx * dx + dy * dy);   <span class="cm">// z_j − h_j(x_i)</span>
+      acc += d * d;
+    }
+    logw[i] -= acc * inv2s2;
+  });
+}</code></pre>
+
+<h3>循序版 vs OpenMP 版</h3>
+<p>還是 <code>pfor</code>。平行的是<b>外層</b>（粒子 i），內層 j 迴圈每條執行緒自己循序跑。</p>
+<p><b>為什麼 <code>acc</code> 沒有 race？</b> 它是在 lambda 裡宣告的，每次呼叫（每個 i）都是全新的一個區域變數。這跟前面 OpenMP 那節「錯誤示範」的 <code>S</code> 不同：那個 S 是在平行區塊外宣告、大家共用的。</p>
+<p><b>讀共享資料安全嗎？</b> <code>lx, ly, z</code> 是所有粒子都會讀的同一份資料，但只讀不寫，安全。粒子位置 <code>x, y</code> 是 <code>const double*</code>，也只讀。唯一寫的是 <code>logw[i]</code>，自己那格。</p>
+<details><summary>自我檢查：為什麼 <code>inv2s2</code> 要在迴圈外算，而不是在迴圈裡寫 <code>/ (2 * sigma * sigma)</code>？</summary>
+除法比乘法慢很多（十幾到二十幾個 cycle vs 幾個 cycle）。在迴圈外算一次倒數，迴圈裡只做乘法，N 個粒子就省了 N 次除法。這是很常見的手動優化。</details>
+
+<!-- ============================================================ normalize -->
+<h2 id="normalize">4. normalize：把分數變成機率，順便算估計值和 ESS</h2>
+<p><b>直覺</b>：weight 給的是 log 分數，而且總和不是 1。這一步要（1）安全地取 exp、（2）除以總和讓權重加起來 = 1、（3）順便算出「加權平均位置」當作這一步的估計值、（4）算 ESS 判斷要不要重抽樣。這四件事都需要「全部粒子加總」，是第一個需要 <b>reduction</b> 的階段。</p>
+
+<h3>數學</h3>
+<p>令 λ<sub>i</sub> = log w<sup>i</sup>（未正規化）。</p>
+<div class="math">
+m = max<sub>i</sub> λ<sub>i</sub><span class="lbl">① 最大值</span><br>
+w̃<sub>i</sub> = exp(λ<sub>i</sub> − m)<span class="lbl">② 平移後取 exp，最大的那個 = exp(0) = 1，不會 underflow 到全 0</span><br>
+S = Σ<sub>i</sub> w̃<sub>i</sub>,　S<sub>2</sub> = Σ<sub>i</sub> w̃<sub>i</sub>²,　P<sub>x</sub> = Σ<sub>i</sub> w̃<sub>i</sub> x<sup>i</sup>,　P<sub>y</sub> = Σ<sub>i</sub> w̃<sub>i</sub> y<sup>i</sup><span class="lbl">③ 四個總和</span><br>
+w<sup>i</sup> = w̃<sub>i</sub> / S,　log w<sup>i</sup> = λ<sub>i</sub> − (m + log S)<span class="lbl">④ 正規化</span><br>
+x̂ = Σ<sub>i</sub> w<sup>i</sup> x<sup>i</sup> = P<sub>x</sub> / S,　ŷ = P<sub>y</sub> / S<span class="lbl">估計值</span><br>
+N<sub>eff</sub> = 1 / Σ<sub>i</sub> (w<sup>i</sup>)² = S² / S<sub>2</sub><span class="lbl">ESS（式 4）</span>
+</div>
+<details><summary>為什麼 N<sub>eff</sub> = S² / S<sub>2</sub>？（推導）</summary>
+Σ(w<sup>i</sup>)² = Σ(w̃<sub>i</sub>/S)² = (1/S²) Σ w̃<sub>i</sub>² = S<sub>2</sub>/S²，取倒數就是 S²/S<sub>2</sub>。這樣只要累加 S 和 S<sub>2</sub>，不需要先正規化完再掃一遍。<br>
+直覺：如果權重全部一樣（都是 1/N），N<sub>eff</sub> = N；如果只有一個粒子權重 1、其他 0，N<sub>eff</sub> = 1。所以 N<sub>eff</sub> 表示「實際上有幾個粒子在起作用」。</details>
+<details><summary>為什麼 log w<sup>i</sup> = λ<sub>i</sub> − (m + log S)？</summary>
+w<sup>i</sup> = exp(λ<sub>i</sub> − m) / S，兩邊取 log：log w<sup>i</sup> = λ<sub>i</sub> − m − log S。程式裡 <code>shift = lmax + std::log(S)</code> 就是 m + log S。把 logw 也正規化，是因為如果這一步<b>沒有</b>重抽樣，下一步 weight 要在 log w<sub>t−1</sub> 上繼續加，它必須是正規化過的值，不然數字會一路飄走。</details>
+
+<h3>對應表</h3>
+<table>
+<tr><th>數學</th><th>程式</th></tr>
+<tr><td>λ<sub>i</sub></td><td><code>logw[i]</code>（進來時）</td></tr>
+<tr><td>m</td><td><code>lmax</code></td></tr>
+<tr><td>w̃<sub>i</sub></td><td><code>wt</code>，同時先存進 <code>w[i]</code></td></tr>
+<tr><td>S, S<sub>2</sub>, P<sub>x</sub>, P<sub>y</sub></td><td><code>S</code>, <code>S2</code>, <code>Px</code>, <code>Py</code></td></tr>
+<tr><td>1/S, m + log S</td><td><code>invS</code>, <code>shift</code></td></tr>
+<tr><td>w<sup>i</sup>, log w<sup>i</sup></td><td><code>w[i]</code>, <code>logw[i]</code>（離開時）</td></tr>
+<tr><td>N<sub>eff</sub>, x̂, ŷ</td><td>回傳的 <code>NormResult{ess, ex, ey}</code> = <code>{S*S/S2, Px/S, Py/S}</code></td></tr>
+</table>
+
+<h3>循序版</h3>
+<div class="file">src/filter.cpp:109（else 分支）</div>
+<pre><code>double lmax = -std::numeric_limits&lt;double&gt;::infinity();   <span class="cm">// m 的初值 = −∞</span>
+double S = 0.0, S2 = 0.0, Px = 0.0, Py = 0.0;
+...
+} else {
+  <span class="cm">// 第 1 趟：找最大值</span>
+  for (std::ptrdiff_t i = 0; i &lt; n; ++i) lmax = logw[i] &gt; lmax ? logw[i] : lmax;
+  <span class="cm">// 第 2 趟：取 exp，同時累加四個總和（"fused" = 融合在同一個迴圈）</span>
+  for (std::ptrdiff_t i = 0; i &lt; n; ++i) {
+    const double wt = std::exp(logw[i] - lmax);
+    w[i] = wt;
+    S += wt;
+    S2 += wt * wt;
+    Px += wt * x[i];
+    Py += wt * y[i];
+  }
+}</code></pre>
+<p><code>a &gt; b ? a : b</code> 是三元運算子，意思是「如果 a &gt; b 就取 a，否則取 b」，也就是 max(a, b)。</p>
+<p>為什麼要兩趟？因為第 2 趟需要 m，而 m 要看完所有 λ 才知道。這是一個真正的<b>相依性</b>：第 2 趟不能在第 1 趟結束前開始。</p>
+
+<h3>OpenMP 版</h3>
+<div class="file">src/filter.cpp:97（if (par) 分支）</div>
+<pre><code>if (par) {
+<span class="pg">#pragma omp parallel for schedule(static) reduction(max : lmax)</span>
+  for (std::ptrdiff_t i = 0; i &lt; n; ++i) lmax = logw[i] &gt; lmax ? logw[i] : lmax;
+<span class="pg">#pragma omp parallel for schedule(static) reduction(+ : S, S2, Px, Py)</span>
+  for (std::ptrdiff_t i = 0; i &lt; n; ++i) {
+    const double wt = std::exp(logw[i] - lmax);
+    w[i] = wt;
+    S += wt;
+    S2 += wt * wt;
+    Px += wt * x[i];
+    Py += wt * y[i];
+  }
+}</code></pre>
+<p>迴圈主體和循序版<b>一字不差</b>，只多了兩行 pragma。這裡沒用 <code>pfor</code>，因為 <code>pfor</code> 不支援 reduction。拆開看：</p>
+<ol>
+  <li><b>第 1 個平行迴圈</b> <code>reduction(max : lmax)</code>：每條執行緒有自己的私有 <code>lmax</code>，找自己那段的最大值；結束時 OpenMP 把 P 個私有最大值和原本的 <code>lmax</code>（−∞）取 max，寫回共享的 <code>lmax</code>。</li>
+  <li>兩個迴圈之間有<b>隱含 barrier</b>（第 1 個 <code>parallel for</code> 結束 = 大家到齊 + reduction 合併完成）。所以第 2 個迴圈開始時 <code>lmax</code> 已經是全域最大值。這正好滿足上面說的相依性。</li>
+  <li><b>第 2 個平行迴圈</b> <code>reduction(+ : S, S2, Px, Py)</code>：四個變數一起 reduction，每條執行緒各有四個私有累加器，最後相加。<code>w[i] = wt</code> 只寫自己那格，不需要 reduction。</li>
+</ol>
+<p>以 P = 2、N = 6 為例，第 2 個迴圈實際上像這樣：</p>
+<table>
+<tr><th></th><th>執行緒 0（i = 0,1,2）</th><th>執行緒 1（i = 3,4,5）</th></tr>
+<tr><td>私有</td><td>S⁽⁰⁾ = w̃₀+w̃₁+w̃₂</td><td>S⁽¹⁾ = w̃₃+w̃₄+w̃₅</td></tr>
+<tr><td>合併</td><td colspan="2">S = 0 + S⁽⁰⁾ + S⁽¹⁾（順序不保證）</td></tr>
+</table>
+<p>循序版算的是 ((((w̃₀+w̃₁)+w̃₂)+w̃₃)+w̃₄)+w̃₅，平行版是 (w̃₀+w̃₁+w̃₂) + (w̃₃+w̃₄+w̃₅)。數學上相等，浮點數上可能差最後一兩個位元。這就是 normalize 只能要求「誤差 &lt; 1e-12」的原因。</p>
+
+<h3>第 3 步：除以 S（兩版共用）</h3>
+<div class="file">src/filter.cpp:121</div>
+<pre><code>const double invS = 1.0 / S, shift = lmax + std::log(S);
+pfor(par, N, [=](std::size_t i) {
+  w[i] *= invS;        <span class="cm">// w̃_i / S</span>
+  logw[i] -= shift;    <span class="cm">// λ_i − (m + log S)</span>
+});
+return {S * S / S2, Px / S, Py / S};</code></pre>
+<p>又是「每個 i 只改自己那格」，用 <code>pfor</code>。所以平行版的 normalize 總共開了 <b>3 次平行區域</b>：max reduction、sum reduction、除法。每開一次都有 fork/join 的固定開銷（幾微秒），N 小的時候這個開銷會很明顯。</p>
+<details><summary>自我檢查：如果第 2 個迴圈忘了寫 <code>reduction(+ : S, S2, Px, Py)</code>，只寫 <code>#pragma omp parallel for</code>，會發生什麼？</summary>
+S、S2、Px、Py 都是在平行區域外宣告的 → 共享。多條執行緒同時做 <code>S += wt</code> 就是經典的 race condition：有些加法會被蓋掉，S 會偏小而且每次跑都不一樣，ESS 和估計值全錯。</details>
+
+<h3 id="decide">（插曲）要不要重抽樣：<code>src/filter.cpp:182</code></h3>
+<pre><code>const bool do_rs = fc.policy == Policy::Always || nr.ess &lt; fc.ess_ratio * static_cast&lt;double&gt;(N);
+if (!do_rs) continue;   <span class="cm">// 不重抽 → 直接跳到下一個時間步</span></code></pre>
+<div class="math">重抽樣 ⇔ policy = Always　或　N<sub>eff</sub> &lt; 0.5 · N</div>
+<p>注意估計值 x̂ 是在重抽樣<b>之前</b>就記下來的（<code>se += ...</code>）。這一行本身只是一個 if，沒有平行化的問題。接下來四個階段只有在 <code>do_rs</code> 為 true 時才執行。</p>
+
+<!-- ============================================================ scan -->
+<h2 id="scan">5. scan：權重的前綴和（累積分布）</h2>
+<p><b>直覺</b>：把 N 個權重想成在 [0, 1] 這條線上依序排的 N 段，第 i 段長度 = w<sup>i</sup>。C<sub>i</sub> 就是「第 i 段的右端點」。等一下 sample 會在 [0,1) 上丟 N 個點 u<sub>k</sub>，lookup 看每個點落在哪一段，那一段對應的粒子就被選中。權重越大的段越長，越容易被丟中。</p>
+
+<h3>數學</h3>
+<div class="math">C<sub>i</sub> = Σ<sub>j=0</sub><sup>i</sup> w<sup>j</sup>　（inclusive prefix sum），　C<sub>N−1</sub> 強制設為 1</div>
+<p>例：w = [0.05, 0.05, 0.40, 0.10, 0.05, 0.05, 0.25, 0.05] → C = [0.05, 0.10, 0.50, 0.60, 0.65, 0.70, 0.95, 1.00]。</p>
+<p>最後一格強制 = 1 是因為浮點誤差可能讓總和變成 0.9999999999999998，那麼一個 u = 0.99999999999999990 的點就找不到段可落。設成 1 就保證「每個 u ∈ [0,1) 都一定落在某一段」。</p>
+
+<h3>對應表</h3>
+<table>
+<tr><th>數學</th><th>程式</th></tr>
+<tr><td>w<sup>j</sup></td><td><code>w[j]</code>（normalize 的輸出）</td></tr>
+<tr><td>C<sub>i</sub></td><td><code>C[i]</code></td></tr>
+<tr><td>Σ<sub>j≤i</sub> 的跑動總和</td><td><code>s</code></td></tr>
+<tr><td>（平行版）第 q 個區塊的總和 B<sub>q</sub></td><td><code>offs[q+1]</code>（Phase 1 後）</td></tr>
+<tr><td>（平行版）第 q 個區塊之前所有區塊的總和 O<sub>q</sub></td><td><code>offs[q]</code>（Phase 2 後）、<code>off</code></td></tr>
+<tr><td>q, P</td><td><code>t</code>, <code>nt</code>（這裡 t 是執行緒編號！）</td></tr>
+</table>
+
+<h3>循序版 <code>scan_seq</code></h3>
+<div class="file">src/resample.cpp:10</div>
+<pre><code>void scan_seq(const double* w, double* C, std::size_t N) {
+  if (N == 0) return;
+  double s = 0.0;
+  for (std::size_t i = 0; i &lt; N; ++i) {
+    s += w[i];     <span class="cm">// s = w[0] + ... + w[i]</span>
+    C[i] = s;
+  }
+  C[N - 1] = 1.0;  // absorb rounding error
+}</code></pre>
+<p>很直白。但注意：<b>第 i 次迭代需要第 i−1 次的 s</b>。這叫 loop-carried dependency（迴圈攜帶相依），所以不能直接加 <code>#pragma omp parallel for</code>：執行緒 1 從 i = N/2 開始時，根本還不知道前半段的總和是多少。</p>
+
+<h3>OpenMP 版 <code>scan_par</code>：三階段區塊前綴和</h3>
+<p>核心想法：<b>前綴和 = 區塊內的前綴和 + 前面所有區塊的總和</b>。</p>
+<div class="math">
+對 i ∈ 區塊 q：　C<sub>i</sub> = ( Σ<sub>j=b<sub>q</sub></sub><sup>i</sup> w<sup>j</sup> ) + O<sub>q</sub>,　其中 O<sub>q</sub> = Σ<sub>r&lt;q</sub> B<sub>r</sub>,　B<sub>r</sub> = Σ<sub>j∈區塊 r</sub> w<sup>j</sup>
+</div>
+<div class="file">src/resample.cpp:20</div>
+<pre><code>void scan_par(const double* w, double* C, std::size_t N) {
+  if (N == 0) return;
+  std::vector&lt;double&gt; offs(max_threads() + 1, 0.0);   <span class="cm">// 共享，P+1 格，offs[0] = 0</span>
+<span class="pg">#pragma omp parallel</span>
+  {
+    const std::size_t t = thread_id();                  <span class="cm">// 執行緒編號 q</span>
+    const std::size_t nt = num_threads();               <span class="cm">// P</span>
+    const std::size_t b = N * t / nt, e = N * (t + 1) / nt;   <span class="cm">// 我負責 [b, e)</span>
+
+    <span class="cm">// Phase 1：各自掃自己的區塊（區塊內的前綴和）</span>
+    double s = 0.0;
+    for (std::size_t i = b; i &lt; e; ++i) {
+      s += w[i];
+      C[i] = s;
+    }
+    offs[t + 1] = s;                                    <span class="cm">// B_q 存到 offs[q+1]</span>
+<span class="pg">#pragma omp barrier</span>                                   <span class="cm">// 等所有人都寫完 offs</span>
+
+    <span class="cm">// Phase 2：一條執行緒把 P 個區塊總和做前綴和（只有 P 個數，很小）</span>
+<span class="pg">#pragma omp single</span>
+    {
+      for (std::size_t q = 1; q &lt;= nt; ++q) offs[q] += offs[q - 1];
+    }  // implicit barrier                              <span class="cm">// 其他人在這裡等它做完</span>
+
+    <span class="cm">// Phase 3：各自把「前面所有區塊的總和」加到自己的區塊上</span>
+    const double off = offs[t];                         <span class="cm">// O_q</span>
+    if (off != 0.0)                                     <span class="cm">// 執行緒 0 的 off = 0，跳過</span>
+      for (std::size_t i = b; i &lt; e; ++i) C[i] += off;
+  }
+  C[N - 1] = 1.0;
+}</code></pre>
+
+<h4>用上面的例子，P = 2 手算一遍</h4>
+<table>
+<tr><th></th><th>執行緒 0：i = 0..3</th><th>執行緒 1：i = 4..7</th><th>offs</th></tr>
+<tr><td>w</td><td>0.05, 0.05, 0.40, 0.10</td><td>0.05, 0.05, 0.25, 0.05</td><td></td></tr>
+<tr><td>Phase 1 後的 C</td><td>0.05, 0.10, 0.50, 0.60</td><td>0.05, 0.10, 0.35, 0.40</td><td>[0, 0.60, 0.40]</td></tr>
+<tr><td>Phase 2（single）</td><td colspan="2">offs[1] += offs[0] → 0.60；offs[2] += offs[1] → 1.00</td><td>[0, 0.60, 1.00]</td></tr>
+<tr><td>Phase 3</td><td>off = offs[0] = 0 → 不動</td><td>off = offs[1] = 0.60 → 每格 +0.60</td><td></td></tr>
+<tr><td>最終 C</td><td>0.05, 0.10, 0.50, 0.60</td><td>0.65, 0.70, 0.95, 1.00</td><td></td></tr>
+</table>
+<p>和循序版的答案一樣。</p>
+
+<h4>每個同步點為什麼不能少</h4>
+<ul>
+  <li><b><code>barrier</code></b>：Phase 2 要讀所有 <code>offs[1..P]</code>。沒有 barrier 的話，負責 single 的那條可能在別人還沒寫 <code>offs[q+1]</code> 前就開始加了。</li>
+  <li><b><code>single</code></b>：offs 的前綴和只有 P 個數（例如 6 或 12），開平行反而更慢，交給一條做。而且它本身也是有相依性的前綴和，大家一起做會 race。</li>
+  <li><b><code>single</code> 結尾的隱含 barrier</b>：Phase 3 要讀 <code>offs[t]</code>，必須等 Phase 2 寫完。</li>
+</ul>
+<h4>變數的 shared／private</h4>
+<ul>
+  <li><code>offs</code>、<code>w</code>、<code>C</code>：在平行區塊外宣告 → 共享。但 Phase 1 和 Phase 3 每條只寫自己的 <code>C[b..e)</code>、Phase 1 只寫 <code>offs[t+1]</code>，所以不衝突。</li>
+  <li><code>t</code>、<code>nt</code>、<code>b</code>、<code>e</code>、<code>s</code>、<code>off</code>：在區塊內宣告 → 私有。</li>
+</ul>
+<h4>成本</h4>
+<p>循序版：N 次加法。平行版：Phase 1 共 N 次加法、Phase 3 約 N·(P−1)/P 次加法，<b>總工作量約 2N，大約是循序的兩倍</b>。所以 P 條執行緒的理想加速比也只有約 P/2，而且這個階段每個元素只做一次加法，主要受記憶體頻寬限制。N 小的時候 fork/join 的開銷甚至會讓它比循序還慢，這就是為什麼程式保留了 <code>ScanKind::Seq</code> 的選項可以在平行模式下仍用循序 scan。</p>
+<div class="box warn"><b class="t">結果不是逐位元相同</b>
+平行版的 C<sub>i</sub>（i 在後面的區塊）是「(區塊內和) + (前面區塊的和)」，加法順序和循序版不同，可能差 10<sup>−16</sup>。這會讓極少數剛好落在邊界上的 u<sub>k</sub> 選到隔壁的祖先。測試程式只要求「差異數 ≤ N/1000 + 2」。</div>
+<details><summary>自我檢查：如果 <code>offs</code> 改成在平行區塊<b>裡面</b>宣告，會怎樣？</summary>
+那每條執行緒都會有自己的一份 offs，執行緒 1 寫的 B<sub>1</sub> 只在它自己的 offs 裡，負責 single 的那條看不到，Phase 2 加出來的全是 0 和自己的值，最後 C 是錯的。區塊之間要交換資料，就一定要用共享變數 + 同步。</details>
+
+<!-- ============================================================ sample -->
+<h2 id="sample">6. sample：產生 N 個樣本點 u<sub>k</sub></h2>
+<p><b>直覺</b>：要從 N 個舊粒子中「依權重」抽 N 次。做法是在 [0,1) 上放 N 個點，每個點落在哪一段（看 C）就選哪個粒子。點怎麼放有兩種方法。</p>
+
+<h3>數學</h3>
+<div class="math">
+Multinomial：　u<sub>k</sub> ~ U(0,1) 獨立，k = 0..N−1<span class="lbl">（沒有排序）</span><br>
+Systematic：　U ~ U(0,1) 只抽一個，u<sub>k</sub> = (k + U) / N<span class="lbl">（自動由小到大排好）</span>
+</div>
+<p>Systematic 就像拿一把刻度間距 1/N 的尺，隨機平移 U/N 後放上去。例：N = 8、U = 0.5 → u = 0.0625, 0.1875, 0.3125, …, 0.9375，間距剛好 0.125。</p>
+<p>差別很重要：</p>
+<ul>
+  <li>Multinomial 的 u 亂序 → 只能每個 u 各自二分搜尋（L1）。抽樣變異也比較大。</li>
+  <li>Systematic 的 u 遞增 → 可以用「合併走訪」（L2／L3），O(N) 而不是 O(N log N)。一個權重 w 的粒子被選中的次數一定是 ⌊Nw⌋ 或 ⌈Nw⌉，變異最小。</li>
+</ul>
+
+<h3>對應表</h3>
+<table>
+<tr><th>數學</th><th>程式</th></tr>
+<tr><td>u<sub>k</sub></td><td><code>u[k]</code></td></tr>
+<tr><td>U</td><td><code>U = rng.uniform(0, 0)</code>（迴圈外，只抽一次）</td></tr>
+<tr><td>1/N</td><td><code>invN</code></td></tr>
+<tr><td>亂數來源</td><td><code>rr = CounterRNG(fc.seed, kResample, t)</code>，在 <code>run_filter</code> 建好傳進來</td></tr>
+</table>
+
+<h3>程式碼</h3>
+<div class="file">src/resample.cpp:50</div>
+<pre><code>void samples_multinomial(bool par, const CounterRNG&amp; rng, double* u, std::size_t N) {
+  pfor(par, N, [=](std::size_t k) { u[k] = rng.uniform(k, 0); });
+}
+
+void samples_systematic(bool par, const CounterRNG&amp; rng, double* u, std::size_t N) {
+  const double U = rng.uniform(0, 0);                <span class="cm">// 全部共用的那一個 U</span>
+  const double invN = 1.0 / static_cast&lt;double&gt;(N);
+  pfor(par, N, [=](std::size_t k) { u[k] = (static_cast&lt;double&gt;(k) + U) * invN; });
+}</code></pre>
+<h3>循序版 vs OpenMP 版</h3>
+<p>都是 <code>pfor</code>，每個 k 只寫 <code>u[k]</code>，完全獨立。Multinomial 因為用 counter-based 亂數，<code>u[k]</code> 只跟 k 有關，平行和循序逐位元相同。</p>
+<p>Systematic 的 U 一定要在 <code>pfor</code> 外抽：如果寫在 lambda 裡，每個 k 都會算一次（雖然值一樣，但浪費），更糟的是如果用的是有狀態的 RNG，每個 k 拿到的 U 就不同了，那就不是 systematic。</p>
+<p>這個階段每個元素的計算量極小（一次乘加），主要成本是寫 N 個 double 到記憶體，平行化的效益有限。</p>
+
+<!-- ============================================================ lookup -->
+<h2 id="lookup">7. lookup：每個樣本點找它的祖先</h2>
+<p><b>直覺</b>：對每個 u<sub>k</sub>，找出它落在 [0,1) 線上的哪一段，也就是找出第一個「右端點 C<sub>i</sub> 超過 u<sub>k</sub>」的 i。那個 i 就是第 k 個新粒子的祖先。</p>
+
+<h3>數學</h3>
+<div class="math">a<sub>k</sub> = min { i : C<sub>i</sub> &gt; u<sub>k</sub> }</div>
+<p>因為第 i 段是 [C<sub>i−1</sub>, C<sub>i</sub>)（C<sub>−1</sub> = 0），所以 u<sub>k</sub> 落在第 i 段 ⇔ C<sub>i−1</sub> ≤ u<sub>k</sub> &lt; C<sub>i</sub> ⇔ i 是第一個 C<sub>i</sub> &gt; u<sub>k</sub> 的。</p>
+<p>延續例子：C = [0.05, 0.10, 0.50, 0.60, 0.65, 0.70, 0.95, 1.00]，u = [0.0625, 0.1875, 0.3125, 0.4375, 0.5625, 0.6875, 0.8125, 0.9375]：</p>
+<table>
+<tr><th>k</th><td>0</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td></tr>
+<tr><th>u<sub>k</sub></th><td>.0625</td><td>.1875</td><td>.3125</td><td>.4375</td><td>.5625</td><td>.6875</td><td>.8125</td><td>.9375</td></tr>
+<tr><th>a<sub>k</sub></th><td>1</td><td>2</td><td>2</td><td>2</td><td>3</td><td>5</td><td>6</td><td>6</td></tr>
+</table>
+<p>粒子 2（w = 0.40，Nw = 3.2）被選 3 次；粒子 6（w = 0.25，Nw = 2）被選 2 次；粒子 0、4、7 沒被選到，消失。</p>
+
+<h3>對應表</h3>
+<table>
+<tr><th>數學</th><th>程式</th></tr>
+<tr><td>C<sub>i</sub>, u<sub>k</sub>, a<sub>k</sub></td><td><code>C[i]</code>, <code>u[k]</code>, <code>a[k]</code></td></tr>
+<tr><td>min { i : C<sub>i</sub> &gt; u }</td><td><code>find_ancestor(C, N, u)</code>，內部用 <code>std::upper_bound</code></td></tr>
+<tr><td>（L2/L3）目前指到的段</td><td><code>i</code>（走訪指標）</td></tr>
+<tr><td>（L3）執行緒 q 負責的 k 區間</td><td><code>[kb, ke)</code></td></tr>
+</table>
+
+<h3>共用的小工具 <code>find_ancestor</code></h3>
+<div class="file">src/resample.cpp:61</div>
+<pre><code>static inline std::int32_t find_ancestor(const double* C, std::size_t N, double u) {
+  const std::size_t i = std::upper_bound(C, C + N, u) - C;
+  return i &lt; N ? i : N - 1;
+}</code></pre>
+<ul>
+  <li><code>std::upper_bound(開頭, 結尾, u)</code>：在<b>已排序</b>的陣列裡二分搜尋，回傳「第一個 &gt; u 的元素」的位置（指標）。這正好就是 min{ i : C<sub>i</sub> &gt; u }。</li>
+  <li>回傳的是指標，減掉開頭 <code>C</code> 就變成索引。</li>
+  <li>如果所有 C 都 ≤ u，upper_bound 回傳結尾（i = N），夾回 N−1 防止越界（有 C[N−1] = 1 和 u &lt; 1 時理論上不會發生，這是保險）。</li>
+  <li>C 一定是遞增的（權重非負），所以可以二分搜尋。時間 O(log N)。</li>
+</ul>
+
+<h3 id="l1">L1：每個 u 各自二分搜尋　<span class="tag">O(N log N)</span></h3>
+<div class="file">src/resample.cpp:67</div>
+<pre><code>double lookup_L1(bool par, const double* C, const double* u, std::int32_t* a, std::size_t N) {
+  auto body = [=](std::size_t kb, std::size_t ke) {
+    for (std::size_t k = kb; k &lt; ke; ++k) a[k] = find_ancestor(C, N, u[k]);
+  };
+  if (!par) {
+    body(0, N);          <span class="cm">// 循序：一段做完全部</span>
+    return 1.0;
+  }
+  return timed_blocks(N, body);   <span class="cm">// 平行：切 P 段，各做各的，順便量不平衡</span>
+}</code></pre>
+<ul>
+  <li><b>循序版</b>：<code>body(0, N)</code>，就是對 k = 0..N−1 各做一次二分搜尋。</li>
+  <li><b>OpenMP 版</b>：<code>timed_blocks</code> 把 [0, N) 切成 P 段。每個 k 完全獨立（只讀 C 和 u，只寫 a[k]），所以就是「易平行」。</li>
+  <li><b>優點</b>：不需要 u 排序，multinomial 只能用它。每個 k 工作量都是 log N，負載天生平衡。</li>
+  <li><b>缺點</b>：總工作量 N log N。N = 10<sup>6</sup> 時 log₂N ≈ 20，而且每次二分搜尋都在一個 8 MB 的陣列裡亂跳，快取命中率差。</li>
+</ul>
+
+<h3 id="l2">L2：循序合併走訪　<span class="tag">O(N)</span></h3>
+<p>關鍵觀察：<b>如果 u 是遞增的，那 a 也是遞增的</b>（u 越大，落的段只會越靠右）。所以找完 a<sub>k</sub> 之後，找 a<sub>k+1</sub> 不必從頭搜，從 a<sub>k</sub> 往右走就好。就像合併排序的 merge：兩個已排序的序列（C 和 u）各一根指標，一起往右推。</p>
+<div class="file">src/resample.cpp:79</div>
+<pre><code>double lookup_L2(const double* C, const double* u, std::int32_t* a, std::size_t N) {
+  std::size_t i = 0;                            <span class="cm">// C 上的指標，從第 0 段開始</span>
+  for (std::size_t k = 0; k &lt; N; ++k) {         <span class="cm">// u 上的指標</span>
+    while (i + 1 &lt; N &amp;&amp; C[i] &lt;= u[k]) ++i;     <span class="cm">// 這段的右端點 ≤ u → u 不在這段，往右</span>
+    a[k] = i;                                    <span class="cm">// 停下來時 C[i] &gt; u[k]，i 就是答案</span>
+  }
+  return 1.0;
+}</code></pre>
+<p>逐行：</p>
+<ul>
+  <li><code>while (C[i] &lt;= u[k]) ++i;</code>：只要第 i 段的右端點還沒超過 u<sub>k</sub>，就表示 u<sub>k</sub> 在更右邊，i 往右一格。停下時 C<sub>i</sub> &gt; u<sub>k</sub>。又因為 i 是一格一格走過來的，前一格 C<sub>i−1</sub> ≤ u<sub>k</sub>（或是上一個 u 停在這裡，而 C<sub>i−1</sub> ≤ u<sub>k−1</sub> ≤ u<sub>k</sub>），所以 i 就是「第一個」C<sub>i</sub> &gt; u<sub>k</sub> 的 → 正是 a<sub>k</sub>。</li>
+  <li><code>i + 1 &lt; N</code>：防止 i 走出陣列，和 find_ancestor 的「夾到 N−1」是同一個保險。</li>
+  <li><b>為什麼是 O(N)</b>：k 從 0 走到 N−1（N 步），i 只會往右、從 0 走到最多 N−1（≤ N 步）。總共 ≤ 2N 步。</li>
+</ul>
+<p>用例子跑一次：k=0：i=0，C[0]=.05 ≤ .0625 → i=1；C[1]=.10 &gt; .0625 停，a₀=1。k=1：C[1]=.10 ≤ .1875 → i=2；C[2]=.50 &gt; 停，a₁=2。k=2,3：C[2]=.50 &gt; u，直接 a=2。k=4：C[2] ≤ .5625 → i=3；C[3]=.60 &gt; 停，a₄=3。以此類推。</p>
+<p>L2 <b>只有循序版</b>（沒有 <code>par</code> 參數）：<code>i</code> 是從上一個 k 傳下來的，k 迴圈有攜帶相依，不能直接切。</p>
+
+<h3 id="l3">L3：平行合併走訪　<span class="tag">O(N + P log N)</span> ★</h3>
+<p>L2 不能平行的原因是：執行緒 q 從 k = kb 開始時，不知道 i 該從哪裡開始（要等前面所有 k 走完才知道）。</p>
+<p><b>L3 的解法：自己用二分搜尋找起點。</b>執行緒 q 對它負責的第一個樣本 u<sub>kb</sub> 做一次 <code>find_ancestor</code>，直接得到 a<sub>kb</sub>，然後從那裡開始做 L2 的走訪。每條執行緒只多花一次 O(log N) 的搜尋，就切斷了對前面執行緒的相依。</p>
+<div class="math">
+執行緒 q：　i ← min{ i : C<sub>i</sub> &gt; u<sub>k<sub>b</sub></sub> }　（二分搜尋，O(log N)）<br>
+　　　　　 for k = k<sub>b</sub> … k<sub>e</sub>−1：　while C<sub>i</sub> ≤ u<sub>k</sub>: i ← i+1；　a<sub>k</sub> ← i
+</div>
+<div class="file">src/resample.cpp:91</div>
+<pre><code>double lookup_L3(const double* C, const double* u, std::int32_t* a, std::size_t N) {
+  return timed_blocks(N, [=](std::size_t kb, std::size_t ke) {     <span class="cm">// ① 每條執行緒拿到 [kb, ke)</span>
+    if (kb &gt;= ke) return;                                           <span class="cm">// ② 分到空區間（N &lt; P 時）就收工</span>
+<span class="hl">    std::size_t i = find_ancestor(C, N, u[kb]);                     <span class="cm">// ③ 二分搜尋找自己的起點</span></span>
+    for (std::size_t k = kb; k &lt; ke; ++k) {                         <span class="cm">// ④ 以下和 L2 一模一樣</span>
+      while (i + 1 &lt; N &amp;&amp; C[i] &lt;= u[k]) ++i;
+      a[k] = i;
+    }
+  });
+}</code></pre>
+<p>逐步：</p>
+<ol>
+  <li><b>①</b> <code>timed_blocks</code> 開平行區域，執行緒 q 拿到 kb = ⌊N·q/P⌋、ke = ⌊N·(q+1)/P⌋。注意切的是 <b>k（樣本點）</b>，不是 i（粒子）。</li>
+  <li><b>②</b> N 比執行緒數還少時，有些執行緒的區間是空的，直接 return。</li>
+  <li><b>③</b> 這是和 L2 唯一的差別。<code>i</code> 在 lambda 裡宣告 → 每條執行緒私有，各走各的。</li>
+  <li><b>④</b> 和 L2 的迴圈逐字相同，只是範圍從 [0, N) 變成 [kb, ke)。</li>
+</ol>
+
+<h4>為什麼這樣是對的（和 L2 結果完全相同）</h4>
+<p>L2 走訪的正確性只需要一個前提：<b>走進第 k 次迭代時，i ≤ a<sub>k</sub></b>（指標還沒超過答案）。因為從一個 ≤ a<sub>k</sub> 的位置往右走、停在第一個 C<sub>i</sub> &gt; u<sub>k</sub> 的地方，停下來的一定就是 a<sub>k</sub>。L3 在 k = kb 時直接把 i 設成 a<sub>kb</sub>，前提成立；之後每次迭代結束時 i = a<sub>k</sub> ≤ a<sub>k+1</sub>（u 遞增 ⇒ a 遞增），前提一路保持。所以每個 a[k] 都和 L2 算出來的一樣。<code>apps/test_correctness.cpp</code> 也檢查了「L1(seq) == L1(par) == L2 == L3」逐位元相同。</p>
+
+<h4>為什麼沒有 race</h4>
+<ul>
+  <li>寫：執行緒 q 只寫 <code>a[kb..ke)</code>，不同執行緒的區間不重疊。</li>
+  <li>讀：<code>C</code> 和 <code>u</code> 全部唯讀，大家可以一起讀任何位置（執行緒 1 的 i 可能和執行緒 0 的 i 讀到同一個 C，沒關係）。</li>
+  <li>狀態：走訪指標 <code>i</code> 私有。</li>
+</ul>
+
+<h4>用例子手算：P = 2</h4>
+<table>
+<tr><th></th><th>執行緒 0：k ∈ [0, 4)</th><th>執行緒 1：k ∈ [4, 8)</th></tr>
+<tr><td>③ 二分搜尋起點</td><td>u₀ = .0625 → 第一個 C &gt; .0625 是 C[1] → i = 1</td><td>u₄ = .5625 → 第一個 C &gt; .5625 是 C[3] → i = 3</td></tr>
+<tr><td>④ 走訪</td><td>k=0: a=1<br>k=1: i 1→2, a=2<br>k=2: a=2<br>k=3: a=2</td><td>k=4: a=3<br>k=5: i 3→4→5, a=5<br>k=6: i 5→6, a=6<br>k=7: a=6</td></tr>
+<tr><td>i 前進步數</td><td>1</td><td>3</td></tr>
+<tr><td>寫出的 a</td><td>[1, 2, 2, 2]</td><td>[3, 5, 6, 6]</td></tr>
+</table>
+<p>合起來 a = [1, 2, 2, 2, 3, 5, 6, 6]，和 L2 一樣。</p>
+
+<h4>負載不平衡：L3 的弱點</h4>
+<p>每條執行緒的工作量 ≈ <b>一次二分搜尋 + 寫 (ke − kb) 個 a + i 前進的步數</b>。前兩項每條都一樣，但第三項：</p>
+<div class="math">執行緒 q 的走訪步數 = a<sub>ke−1</sub> − a<sub>kb</sub>　（它負責的 u 區間橫跨了多少段 C）</div>
+<p>所有執行緒的走訪步數加總 ≤ N−1，但<b>怎麼分配給各執行緒是由權重決定的，不是由切法決定的</b>。L3 平均切的是 u（每條拿 N/P 個樣本點），但 i 的走訪量取決於「這些 u 之間夾了多少個粒子」。</p>
+<ul>
+  <li>權重均勻：每段長度都是 1/N，每個 u 之間差不多夾一個粒子，每條走 ≈ N/P 步，很平衡。</li>
+  <li>權重偏斜：假設很多粒子權重幾乎 0、擠在 C 上同一個位置。如果有一條執行緒的兩個相鄰 u 之間剛好夾著這一大串零權重粒子，它就得一格一格走過全部，其他執行緒則幾乎不用走。這條就是最慢的那條，其他人都在等它。</li>
+</ul>
+<p>粒子濾波在追蹤到目標後，權重往往集中在少數粒子上（這也正是要重抽樣的原因），所以 L3 的不平衡比在實際跑濾波時會大於 1。程式透過 <code>timed_blocks</code> 的回傳值，把每次重抽樣的不平衡比累加到 <code>imbL</code>，最後平均成 <code>r.imb_lookup</code>。</p>
+<p>注意：二分搜尋起點這一步讓「<b>第一個 u 之前</b>的零權重粒子」可以直接跳過，不用走；會被迫走的只有同一條執行緒的<b>兩個相鄰 u 之間</b>的那些。下面的互動示範可以看到這一點。</p>
+
+<h4 id="l3speed">L3 比 L2 快幾倍？</h4>
+<p>先釐清一個常見的誤會：上面寫的 L2 ≤ 2N、L3 ≤ 2N + P log N 是<b>總工作量</b>（所有執行緒加起來做了幾步），不是<b>時間</b>。平行程式的時間是<b>最慢那條執行緒</b>做完的時間。所以 L3 的總工作量雖然比 L2 多一點，時間卻可以短很多。</p>
+
+<p><b>把時間寫出來。</b>L2 只有一條執行緒，全部自己做：</p>
+<div class="math">T<sub>L2</sub> ≈ N（寫 a[k]）+ N（i 往前走）≈ 2N 步</div>
+<p>L3 的執行緒 q 要做三件事：二分搜尋找起點（log N 步）、寫自己的 a[k]（N/P 步）、i 往前走（W<sub>q</sub> 步）。總時間等於最慢那條，再加上開關平行區域的固定成本 c：</p>
+<div class="math">T<sub>L3</sub> ≈ c + log N + N/P + max<sub>q</sub> W<sub>q</sub></div>
+<p>多出來的 P log N 是 P 條<b>同時</b>各做一次 log N，所以時間上只多 log N（N = 10<sup>6</sup> 時約 20 步），不是 P log N。</p>
+
+<p><b>理論上限：約 P 倍。</b>權重均勻時，走訪平均分給每條，max W<sub>q</sub> ≈ N/P：</p>
+<div class="math">加速比 = T<sub>L2</sub> ／ T<sub>L3</sub> ≈ 2N ／ ( 2N/P + log N + c )　→　P　（N → ∞）</div>
+<div class="box"><b class="t">為什麼上限是 P：L3 沒有少做，只是分給 P 條做</b>
+L3 的演算法和 L2 是<b>同一個合併走訪</b>，每一步做的事完全一樣。它只是把 k 切成 P 段，用一次二分搜尋讓每段知道自己的 i 從哪裡開始，然後 P 條同時做。總工作量沒變少，被平均分成 P 份，時間就變成約 1/P。加速<b>全部來自「同時做」</b>，所以上限就是 P。<br>
+對照 L1 → L2：那是<b>演算法變好</b>（N log N → 2N，總工作真的變少），單執行緒也會變快，跟 P 無關。L2 → L3 則是<b>平行化</b>，加速多少取決於 P。</div>
+
+<p><b>三種情況：</b></p>
+<table>
+<tr><th>情況</th><th>T<sub>L3</sub> 約</th><th>相對 L2</th><th>原因</th></tr>
+<tr><td>N 很小（例如 10<sup>3</sup>）</td><td>由 c 主導</td><td>約 1 倍，甚至更慢</td><td>L2 只要幾微秒就做完，開一次平行區域也要幾微秒</td></tr>
+<tr><td>N 夠大，權重均勻</td><td>2N/P</td><td><b>接近 P 倍</b></td><td>工作平均分給 P 條</td></tr>
+<tr><td>N 夠大，最壞的偏斜（走訪全集中在一條）</td><td>N/P + N</td><td><b>不到 2 倍</b></td><td>那一條要走約 N 步，其他人做完就在等它</td></tr>
+</table>
+<p>就算在最壞的情況，N 夠大時 L3 也不會比 L2 慢，只是加速從 P 倍掉到不到 2 倍。</p>
+<details><summary>細節：L3 有時候其實會稍微少做一點</summary>
+L3 每段一開始用二分搜尋「跳」到起點，L2 會一格一格走過的「兩段交界處的空隙」，L3 是直接跳過的。如果一大串零權重粒子剛好落在兩段交界，L3 的總走訪步數會比 L2 少，加速可以略超過 P。一般情況空隙只有一兩格，可以忽略。</details>
+
+<p><b>伺服器實測</b>（<code>results_from_server/resample.csv</code> 微基準，i5-10500：6 實體核心、12 硬體執行緒、L3 快取 12 MB；加速比 = L2 單執行緒時間 ÷ L3 時間）。</p>
+<p>先固定 N = 10<sup>6</sup>，看執行緒數和權重分布的影響：</p>
+<table>
+<tr><th>權重分布</th><th>P = 2</th><th>3</th><th>4</th><th>6</th><th>8</th><th>12</th><th>L3 不平衡比（P = 6）</th></tr>
+<tr><td>均勻</td><td>1.93×</td><td>2.82×</td><td>3.63×</td><td><b>4.00×</b></td><td>2.97×</td><td>4.24×</td><td>1.03</td></tr>
+<tr><td>單峰</td><td>1.85×</td><td>2.43×</td><td>2.66×</td><td>3.09×</td><td>2.03×</td><td>2.18×</td><td>1.61</td></tr>
+<tr><td>偏斜</td><td>1.54×</td><td>2.00×</td><td>2.19×</td><td><b>2.54×</b></td><td>1.67×</td><td>1.91×</td><td>2.01</td></tr>
+</table>
+<p>再固定均勻權重，看 N 的影響：</p>
+<table>
+<tr><th>N</th><th>10<sup>3</sup></th><th>3×10<sup>3</sup></th><th>10<sup>4</sup></th><th>3×10<sup>4</sup></th><th>10<sup>5</sup></th><th>3×10<sup>5</sup></th><th>10<sup>6</sup></th><th>3×10<sup>6</sup></th><th>10<sup>7</sup></th></tr>
+<tr><td>L2 時間</td><td>2 µs</td><td>6 µs</td><td>20 µs</td><td>60 µs</td><td>0.2 ms</td><td>0.63 ms</td><td>2.1 ms</td><td>6.9 ms</td><td>22 ms</td></tr>
+<tr><td>L3，P = 6</td><td>1.23×</td><td>1.89×</td><td>2.49×</td><td>2.73×</td><td>5.26×</td><td><b>5.62×</b></td><td>4.00×</td><td>2.92×</td><td>2.52×</td></tr>
+<tr><td>L3，P = 12</td><td>1.09×</td><td>2.27×</td><td>3.90×</td><td>4.72×</td><td>5.22×</td><td><b>5.65×</b></td><td>4.24×</td><td>3.03×</td><td>2.60×</td></tr>
+</table>
+<p>怎麼讀這兩張表：</p>
+<ul>
+  <li><b>P ≤ 4、均勻權重時幾乎是線性的</b>（2 條 1.93×、4 條 3.63×），和理論的 P 倍很接近。</li>
+  <li><b>N 小的時候被固定成本 c 吃掉</b>：N = 10<sup>3</sup> 時 L2 只要 2 µs，L3 只快 1.1–1.2 倍，12 條比 6 條還慢（叫醒更多執行緒的成本更高）。</li>
+  <li><b>N = 10<sup>5</sup>–3×10<sup>5</sup> 最好，約 5.6 倍</b>，接近 6 個實體核心的上限。lookup 每個 k 要碰 C（8 B）、u（8 B）、a（4 B），共 20 B；3×10<sup>5</sup> × 20 B ≈ 6 MB，整個放得進 12 MB 的 L3 快取。</li>
+  <li><b>N 再大就被記憶體頻寬卡住</b>：10<sup>6</sup> 是 20 MB、10<sup>7</sup> 是 200 MB，超過快取，每一步都要去 DRAM 拿資料。lookup 幾乎沒有計算，所有執行緒在搶同一條記憶體通道，加速掉到 2.5 倍左右。</li>
+  <li><b>權重偏斜時加速明顯變差</b>（6 條：均勻 4.00× → 偏斜 2.54×），不平衡比從 1.03 升到 2.01：最慢那條的時間是平均的兩倍。這就是上面「max W<sub>q</sub>」那一項在作用。</li>
+  <li><b>超過 6 條收益很小，8 條甚至變差</b>：機器只有 6 個實體核心，第 7 條以後是超執行緒，和另一條共用同一顆核心。最可能的解釋是：P = 8 時有 2 顆核心各跑 2 條、另外 4 顆各跑 1 條，跑兩條的那兩顆特別慢，所有人都要等它們。</li>
+</ul>
+<div class="box good"><b class="t">一句話</b>
+L3 理論上可以比 L2 快約 <b>P 倍</b>，因為它把同樣的工作平均分給 P 條同時做（本身並沒有少做）。實際上會打折扣：N 太小時被開平行區域的成本吃掉；N 太大時被記憶體頻寬卡住；權重偏斜時被最慢那條拖住。在這台機器上最好是 N ≈ 10<sup>5</sup>–3×10<sup>5</sup> 時的約 5.6 倍。實際跑濾波器時權重沒那麼偏，不平衡比只有 1.02–1.06。</div>
+
+<h4>L1 vs L2 vs L3 一覽</h4>
+<table>
+<tr><th></th><th>L1</th><th>L2</th><th>L3</th></tr>
+<tr><td>需要 u 排序</td><td>否</td><td>是</td><td>是</td></tr>
+<tr><td>總工作量</td><td>N log N</td><td>≤ 2N</td><td>≤ 2N + P log N</td></tr>
+<tr><td>可平行</td><td>是（每個 k 獨立）</td><td>否</td><td>是（每段先二分搜尋）</td></tr>
+<tr><td>負載平衡</td><td>好（每個 k 都是 log N）</td><td>—</td><td>看權重分布</td></tr>
+<tr><td>記憶體存取</td><td>每個 k 在 C 裡亂跳</td><td>C、u 都循序掃</td><td>C、u 都循序掃</td></tr>
+<tr><td>適用</td><td>multinomial、systematic</td><td>systematic（循序模式）</td><td>systematic（平行模式）</td></tr>
+</table>
+
+<h3 id="l3demo">L3 互動示範</h3>
+<p>N = 24 個粒子、systematic 樣本點。上方的長條是 C：每一格是一個粒子，寬度 = 它的權重。下方的刻度是 u<sub>k</sub>，顏色代表哪條執行緒負責。按「下一拍」時，每條執行緒同時做一個動作（二分搜尋算 ⌈log₂N⌉ 拍、i 前進一格算 1 拍、寫一個 a[k] 算 1 拍），看哪條最晚結束。試試「兩群」：中間那一大段零權重粒子會被某一條執行緒一格一格走過。</p>
+<div class="demo" id="demo">
+  <div class="ctl">
+    <label>權重分布 <select id="dm-mode">
+      <option value="uniform">均勻</option>
+      <option value="peak">中間一團</option>
+      <option value="two" selected>兩群（中間幾乎 0）</option>
+      <option value="random">隨機</option>
+    </select></label>
+    <label>執行緒數 P <select id="dm-p"><option>2</option><option selected>3</option><option>4</option><option>6</option></select></label>
+    <label>U = <input id="dm-u" type="range" min="0" max="0.99" step="0.01" value="0.5" style="width:110px;vertical-align:middle"> <span id="dm-uv">0.50</span></label>
+  </div>
+  <div class="ctl">
+    <button id="dm-step">下一拍</button>
+    <button id="dm-play">自動播放</button>
+    <button id="dm-end">跳到結束</button>
+    <button id="dm-reset">重設</button>
+    <span id="dm-tick" class="legend"></span>
+  </div>
+  <svg id="dm-svg" viewBox="0 0 900 250" role="img" aria-label="L3 平行合併走訪示意圖"></svg>
+  <table id="dm-tab"></table>
+  <div class="legend">「拍數」= 這條執行緒做完要幾拍。不平衡比 = 最大拍數 ÷ 平均拍數。真實程式量的是時間，概念相同。</div>
+</div>
+
+<!-- ============================================================ gather -->
+<h2 id="gather">8. gather：照祖先表複製粒子</h2>
+<p><b>直覺</b>：lookup 給了一張表 a：「第 k 個新粒子要複製舊粒子 a<sub>k</sub>」。gather 就照表把狀態抄過去，然後把所有權重重設成 1/N（重抽樣後每個粒子都一樣重要）。</p>
+
+<h3>數學</h3>
+<div class="math">
+(x̃<sup>k</sup>, ỹ<sup>k</sup>, ṽ<sub>x</sub><sup>k</sup>, ṽ<sub>y</sub><sup>k</sup>) = (x<sup>a<sub>k</sub></sup>, y<sup>a<sub>k</sub></sup>, v<sub>x</sub><sup>a<sub>k</sub></sup>, v<sub>y</sub><sup>a<sub>k</sub></sup>),　k = 0..N−1<br>
+w<sup>k</sup> = 1/N,　log w<sup>k</sup> = −log N
+</div>
+
+<h3>對應表</h3>
+<table>
+<tr><th>數學</th><th>程式</th></tr>
+<tr><td>舊粒子 x<sup>i</sup></td><td><code>in.x</code> → 指標 <code>ix</code>（y、vx、vy 同理：<code>iy, ivx, ivy</code>）</td></tr>
+<tr><td>新粒子 x̃<sup>k</sup></td><td><code>out.x</code> → 指標 <code>ox</code>（<code>oy, ovx, ovy</code>）</td></tr>
+<tr><td>a<sub>k</sub></td><td><code>a[k]</code> → 區域變數 <code>s</code>（source）</td></tr>
+<tr><td>1/N, −log N</td><td><code>wN</code>, <code>lwN</code>（在 <code>run_filter</code> 開頭算好）</td></tr>
+</table>
+
+<h3>程式碼</h3>
+<div class="file">src/resample.cpp:103</div>
+<pre><code>double gather(bool par, const Particles&amp; in, const std::int32_t* a, Particles&amp; out) {
+  const std::size_t N = in.size();
+  const double *ix = in.x.data(), *iy = in.y.data(), *ivx = in.vx.data(), *ivy = in.vy.data();
+  double *ox = out.x.data(), *oy = out.y.data(), *ovx = out.vx.data(), *ovy = out.vy.data();
+  auto body = [=](std::size_t kb, std::size_t ke) {
+    for (std::size_t k = kb; k &lt; ke; ++k) {
+      const std::size_t s = a[k];     <span class="cm">// 祖先編號</span>
+      ox[k] = ix[s];                  <span class="cm">// 讀：位置 s（不規則）；寫：位置 k（連續）</span>
+      oy[k] = iy[s];
+      ovx[k] = ivx[s];
+      ovy[k] = ivy[s];
+    }
+  };
+  if (!par) { body(0, N); return 1.0; }
+  return timed_blocks(N, body);
+}</code></pre>
+<p>呼叫端（<code>src/filter.cpp:215</code>）：</p>
+<pre><code>imbG += gather(par, p, a.data(), q);   <span class="cm">// 從 p 讀，寫到 q</span>
+std::swap(p, q);                        <span class="cm">// O(1) 交換：p 變成新粒子，q 變成下次可用的空間</span>
+double *lw = logw.data(), *ww = w.data();
+pfor(par, N, [=](std::size_t i) {      <span class="cm">// 權重重設（計時也算在 gather 裡）</span>
+  lw[i] = lwN;
+  ww[i] = wN;
+});</code></pre>
+
+<h3>為什麼一定要有另一個陣列 <code>q</code>？</h3>
+<p>假設就地寫：<code>x[k] = x[a[k]]</code>。例子裡 a = [1, 2, 2, 2, 3, 5, 6, 6]。k = 3 時 x[3] = x[2]，舊的 x[3] 被蓋掉了；接著 k = 4 要讀 x[a₄] = x[3]，拿到的卻是舊 x[2] 的值，粒子 3 就這樣憑空消失、粒子 2 多了一份。<b>連循序都會錯</b>；平行時更糟，誰先寫誰後讀完全不確定。所以讀 <code>in</code>、寫 <code>out</code>，兩個陣列分開。</p>
+<p><code>std::swap(p, q)</code> 交換兩個 <code>Particles</code>：每個 vector 內部只是一個指向資料的指標加長度，swap 只交換這幾個指標，<b>不搬資料</b>，所以是 O(1)。這種技巧叫 double buffering（雙緩衝）。</p>
+
+<h3>循序版 vs OpenMP 版</h3>
+<ul>
+  <li>循序：<code>body(0, N)</code>。</li>
+  <li>OpenMP：<code>timed_blocks</code> 切 k。每個 k 只寫 <code>out</code> 的第 k 格（不重疊）；讀 <code>in</code> 的第 a<sub>k</sub> 格，多個 k 可能讀同一個祖先（例如三個 k 都讀 x[2]），但同時讀是安全的。</li>
+</ul>
+<div class="box"><b class="t">gather 為什麼不太會加速</b>
+每個 k 幾乎沒有計算，只是「讀 4 個 double、寫 4 個 double」，完全受<b>記憶體頻寬</b>限制。N = 10<sup>6</sup> 時，in 和 out 合計 64 MB，遠大於快取，所有執行緒搶同一條記憶體匯流排，多加執行緒也搬不快。讀 <code>ix[s]</code> 時 s 是跳著的（雖然 systematic 下 a 遞增，大致還算連續），也會降低效率。</div>
+
+<!-- ============================================================ summary -->
+<h2 id="summary">八階段總表</h2>
+<table>
+<tr><th>階段</th><th>做什麼</th><th>循序版</th><th>OpenMP 版</th><th>相依性</th><th>平行版和循序版一樣嗎</th></tr>
+<tr><td>init</td><td>撒初始粒子</td><td rowspan="3"><code>pfor(false, …)</code><br>普通 for</td><td rowspan="3"><code>pfor(true, …)</code><br><code>omp parallel for schedule(static)</code></td><td rowspan="3">無：每個 i 只寫自己那格</td><td rowspan="3">逐位元相同（counter-based 亂數）</td></tr>
+<tr><td>predict</td><td>等速模型 + 雜訊</td></tr>
+<tr><td>weight</td><td>log 似然累加</td></tr>
+<tr><td>normalize</td><td>max、exp、四個總和、除以 S</td><td>兩個 for + <code>pfor(false)</code></td><td><code>reduction(max)</code>、<code>reduction(+)</code>、<code>pfor(true)</code>；3 個平行區域</td><td>全域 reduction；第 2 趟要等第 1 趟的 m</td><td>差 ~1e-16（加法順序）</td></tr>
+<tr><td>scan</td><td>前綴和 C</td><td><code>scan_seq</code></td><td><code>scan_par</code>：區塊掃描 → barrier → single 掃區塊和 → 加偏移</td><td>迴圈攜帶相依（C<sub>i</sub> 要 C<sub>i−1</sub>）</td><td>差 ~1e-16</td></tr>
+<tr><td>sample</td><td>N 個 u<sub>k</sub></td><td><code>pfor(false)</code></td><td><code>pfor(true)</code></td><td>無</td><td>逐位元相同</td></tr>
+<tr><td>lookup</td><td>a<sub>k</sub> = min{i : C<sub>i</sub> &gt; u<sub>k</sub>}</td><td>L1：<code>body(0,N)</code>；L2：合併走訪</td><td>L1：<code>timed_blocks</code>；L3：每段先二分搜尋再走訪</td><td>L2 的 i 有攜帶相依，L3 用二分搜尋切斷</td><td>逐位元相同（給定同一個 C）</td></tr>
+<tr><td>gather</td><td>照 a 複製，重設權重</td><td><code>body(0,N)</code> + <code>pfor(false)</code></td><td><code>timed_blocks</code> + <code>pfor(true)</code></td><td>需要第二個緩衝區</td><td>逐位元相同</td></tr>
+</table>
+
+<h3>OpenMP 語法對照表（這份程式碼用到的全部）</h3>
+<table>
+<tr><th>語法</th><th>意思</th><th>用在哪</th></tr>
+<tr><td><code>#pragma omp parallel</code></td><td>開 P 條執行緒一起跑下面的區塊</td><td><code>timed_blocks</code>、<code>scan_par</code></td></tr>
+<tr><td><code>#pragma omp parallel for schedule(static)</code></td><td>開執行緒 + 把下面的 for 平均切成 P 段連續區間</td><td><code>pfor</code>、<code>normalize</code></td></tr>
+<tr><td><code>reduction(max : lmax)</code></td><td>每條私有一份，結束時取最大</td><td><code>normalize</code></td></tr>
+<tr><td><code>reduction(+ : S, S2, Px, Py)</code></td><td>每條私有一份，結束時相加</td><td><code>normalize</code></td></tr>
+<tr><td><code>#pragma omp barrier</code></td><td>大家到齊才往下</td><td><code>scan_par</code></td></tr>
+<tr><td><code>#pragma omp single</code></td><td>只讓一條做，結尾隱含 barrier</td><td><code>scan_par</code></td></tr>
+<tr><td><code>omp_get_thread_num()</code></td><td>我是第幾條（包成 <code>thread_id()</code>）</td><td><code>timed_blocks</code>、<code>scan_par</code></td></tr>
+<tr><td><code>omp_get_num_threads()</code></td><td>這個平行區域有幾條（包成 <code>num_threads()</code>）</td><td>同上</td></tr>
+<tr><td><code>omp_get_max_threads()</code></td><td>下一個平行區域最多會有幾條（包成 <code>max_threads()</code>），在區域外用來配置陣列大小</td><td><code>timed_blocks</code>、<code>scan_par</code></td></tr>
+<tr><td><code>omp_get_wtime()</code></td><td>牆鐘時間（秒）（包成 <code>wall_time()</code>）</td><td>所有計時</td></tr>
+</table>
+
+<!-- ============================================================ quiz -->
+<h2 id="quiz">綜合自我檢查</h2>
+<details><summary>1. 為什麼 predict 可以直接 <code>pfor</code>，scan 卻不行？</summary>
+predict 的第 i 次迭代只用到 x[i]、vx[i]，跟其他 i 無關。scan 的 C[i] = C[i−1] + w[i]，第 i 次要等第 i−1 次算完（迴圈攜帶相依），直接切成 P 段的話後面的段不知道起始值。scan_par 用「先各自算區塊內前綴和、再補上前面區塊的總和」解決。</details>
+<details><summary>2. normalize 的平行版為什麼沒有用 <code>pfor</code>，而是直接寫 <code>#pragma omp parallel for</code>？</summary>
+因為需要 reduction 子句。<code>pfor</code> 只包了 <code>parallel for schedule(static)</code>，沒有辦法加 <code>reduction(...)</code>。最後那個「除以 S」的迴圈不需要 reduction，就又用回 <code>pfor</code>。</details>
+<details><summary>3. multinomial 為什麼不能用 L3？</summary>
+L2/L3 的走訪指標 i 只往右走，依賴「u 遞增 ⇒ a 遞增」。multinomial 的 u 是亂序的，下一個 u 可能比上一個小，正確答案在 i 的左邊，走訪永遠走不回去。<code>sanitize()</code> 會自動把 multinomial 的 lookup 改成 L1。</details>
+<details><summary>4. L3 每條執行緒多做了什麼才能平行？代價是多少？</summary>
+對自己的第一個樣本 u[kb] 做一次二分搜尋（find_ancestor），O(log N)。P 條共 P log N，相對於 N 很小。真正的代價是負載不平衡：走訪步數取決於權重分布，不是平均分配的。</details>
+<details><summary>5. 在 L3 裡，為什麼 <code>std::size_t i</code> 必須宣告在 lambda 裡面？</summary>
+每條執行緒要有自己的走訪指標。如果宣告在外面（共享），所有執行緒同時 <code>++i</code>、互相覆蓋，答案全錯。</details>
+<details><summary>6. gather 為什麼要寫到 <code>q</code> 再 <code>swap</code>，而不是直接改 <code>p</code>？</summary>
+新粒子 k 要讀舊粒子 a<sub>k</sub>。就地寫的話，可能在別人讀到舊值之前就把它覆蓋了。用兩個緩衝區：讀 p、寫 q，再用 O(1) 的 swap 交換身分。</details>
+<details><summary>7. 哪些階段的平行版和循序版結果逐位元相同？哪些不是？為什麼？</summary>
+相同：init、predict、weight、sample、lookup、gather。它們每個元素的計算和其他元素無關，亂數又是 counter-based，計算順序不影響結果。<br>
+不同（差 ~1e-16）：normalize（reduction 的加法順序不同）、scan（區塊和 + 偏移的加法順序不同）。差異會傳到後面，極少數粒子的祖先可能不同，所以整個濾波器的 RMSE 只會非常接近，不會完全相同。</details>
+<details><summary>8. scan_par 裡如果把 <code>#pragma omp barrier</code> 拿掉會怎樣？</summary>
+負責 single 的那條執行緒可能在別人還沒把 <code>offs[t+1] = s</code> 寫進去前就開始做 offs 的前綴和，讀到 0，導致後面區塊的偏移量算錯，C 錯。</details>
+<details><summary>9. 循序模式（<code>parallel = false</code>）下，lookup 預設的 L3 會變成什麼？為什麼這樣比較公平？</summary>
+<code>sanitize()</code> 把它換成 L2。L3 就是「L2 + 每段一次二分搜尋」，P = 1 時本來就是 L2；而且 L3 永遠會開平行區域，循序基準不應該有任何 OpenMP 的開銷。這樣比加速比時，分母是真正最好的循序版本。</details>
+</main>
+</div>
+
+<script>
+(function(){
+  const N = 24;
+  const $ = id => document.getElementById(id);
+  const svg = $('dm-svg'), tab = $('dm-tab');
+  const COLORS = ['var(--c1)','var(--c2)','var(--c3)','var(--c4)','#2E8B57','#C0392B'];
+  const BS = Math.ceil(Math.log2(N));
+  let W, C, u, threads, tick, timer = null;
+
+  function weights(mode){
+    let w = new Array(N).fill(0);
+    if (mode === 'uniform') w = w.map(() => 1);
+    else if (mode === 'peak') w = w.map((_, i) => Math.exp(-((i - 12) ** 2) / (2 * 1.6 ** 2)) + 0.01);
+    else if (mode === 'two') w = w.map((_, i) => (i >= 1 && i <= 3) ? 0.25 / 3 : (i >= 20 && i <= 22) ? 0.75 / 3 : 0.0015);
+    else { let s = 7; w = w.map(() => { s = (s * 16807) % 2147483647; const r = s / 2147483647; return r * r * r + 0.005; }); }
+    const S = w.reduce((a, b) => a + b, 0);
+    return w.map(x => x / S);
+  }
+  function upperBound(v){ let lo = 0, hi = N; while (lo < hi){ const m = (lo + hi) >> 1; if (C[m] <= v) lo = m + 1; else hi = m; } return Math.min(lo, N - 1); }
+
+  function reset(){
+    stop();
+    const mode = $('dm-mode').value, P = +$('dm-p').value, U = +$('dm-u').value;
+    $('dm-uv').textContent = U.toFixed(2);
+    W = weights(mode);
+    C = []; let s = 0; for (const x of W){ s += x; C.push(s); } C[N - 1] = 1;
+    u = Array.from({length: N}, (_, k) => (k + U) / N);
+    threads = [];
+    for (let q = 0; q < P; q++){
+      const kb = Math.floor(N * q / P), ke = Math.floor(N * (q + 1) / P);
+      threads.push({q, kb, ke, k: kb, i: null, phase: kb < ke ? 'bs' : 'done', bsLeft: BS, ticks: 0, walks: 0, a: {}, start: null});
+    }
+    tick = 0;
+    draw();
+  }
+  function stepOne(){
+    let any = false;
+    for (const th of threads){
+      if (th.phase === 'done') continue;
+      any = true; th.ticks++;
+      if (th.phase === 'bs'){
+        th.bsLeft--;
+        if (th.bsLeft === 0){ th.i = upperBound(u[th.kb]); th.start = th.i; th.phase = 'walk'; }
+      } else {
+        if (th.i + 1 < N && C[th.i] <= u[th.k]){ th.i++; th.walks++; }
+        else { th.a[th.k] = th.i; th.k++; if (th.k >= th.ke) th.phase = 'done'; }
+      }
+    }
+    if (any) tick++;
+    draw();
+    return any;
+  }
+  function stop(){ if (timer){ clearInterval(timer); timer = null; $('dm-play').textContent = '自動播放'; } }
+
+  function draw(){
+    const X0 = 30, WD = 840, xs = v => X0 + v * WD;
+    let h = '';
+    h += '<text x="' + X0 + '" y="22" font-size="13" fill="var(--muted)">C：粒子 i 佔 [C_{i-1}, C_i)，寬度 = 權重</text>';
+    let prev = 0;
+    for (let i = 0; i < N; i++){
+      const x = xs(prev), w = Math.max(xs(C[i]) - x, 0.6);
+      h += '<rect x="' + x.toFixed(2) + '" y="32" width="' + w.toFixed(2) + '" height="34" fill="' + (i % 2 ? 'var(--soft)' : 'var(--note)') + '" stroke="var(--line)" stroke-width="0.6"/>';
+      if (w > 16) h += '<text x="' + (x + w / 2).toFixed(1) + '" y="54" font-size="11" text-anchor="middle" fill="var(--muted)">' + i + '</text>';
+      prev = C[i];
+    }
+    for (const th of threads){
+      if (th.i === null) continue;
+      const lo = th.i === 0 ? 0 : C[th.i - 1];
+      const x = xs(lo), w = Math.max(xs(C[th.i]) - x, 2);
+      h += '<rect x="' + x.toFixed(2) + '" y="30" width="' + w.toFixed(2) + '" height="38" fill="none" stroke="' + COLORS[th.q] + '" stroke-width="3" rx="2"/>';
+      h += '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (84 + 12 * th.q) + '" font-size="11" text-anchor="middle" fill="' + COLORS[th.q] + '" font-weight="700">i' + th.q + '=' + th.i + '</text>';
+    }
+    h += '<text x="' + X0 + '" y="150" font-size="13" fill="var(--muted)">u_k（顏色 = 負責的執行緒；實心 = 已寫出 a_k；大圈 = 目前的 k）</text>';
+    h += '<line x1="' + X0 + '" y1="190" x2="' + (X0 + WD) + '" y2="190" stroke="var(--line)"/>';
+    for (const th of threads){
+      for (let k = th.kb; k < th.ke; k++){
+        const x = xs(u[k]), done = k in th.a, cur = th.phase !== 'done' && k === th.k;
+        if (done){
+          const ai = th.a[k], mid = xs(((ai === 0 ? 0 : C[ai - 1]) + C[ai]) / 2);
+          h += '<line x1="' + x.toFixed(1) + '" y1="184" x2="' + mid.toFixed(1) + '" y2="68" stroke="' + COLORS[th.q] + '" stroke-opacity=".35"/>';
+        }
+        h += '<circle cx="' + x.toFixed(1) + '" cy="190" r="' + (cur ? 8 : 5) + '" fill="' + (done ? COLORS[th.q] : 'var(--surface)') + '" stroke="' + COLORS[th.q] + '" stroke-width="2"/>';
+        h += '<text x="' + x.toFixed(1) + '" y="216" font-size="10" text-anchor="middle" fill="var(--muted)">' + k + '</text>';
+      }
+    }
+    svg.innerHTML = h;
+    const tot = threads.map(t => t.ticks), mx = Math.max(...tot), mean = tot.reduce((a, b) => a + b, 0) / tot.length;
+    const finished = threads.every(t => t.phase === 'done');
+    let r = '<tr><th>執行緒 q</th><th>負責 k</th><th>狀態</th><th>起點 i（二分搜尋）</th><th>目前 i</th><th>i 前進步數</th><th>拍數</th></tr>';
+    for (const th of threads){
+      const st = th.phase === 'bs' ? '二分搜尋中（剩 ' + th.bsLeft + ' 拍）' : th.phase === 'walk' ? '走訪 k=' + th.k : '完成';
+      r += '<tr><td style="color:' + COLORS[th.q] + ';font-weight:700">' + th.q + '</td><td>[' + th.kb + ', ' + th.ke + ')</td><td>' + st + '</td><td>' + (th.start ?? '—') + '</td><td>' + (th.i ?? '—') + '</td><td>' + th.walks + '</td><td>' + th.ticks + '</td></tr>';
+    }
+    tab.innerHTML = r;
+    $('dm-tick').textContent = '第 ' + tick + ' 拍' + (finished ? '　全部完成。不平衡比 = ' + mx + ' ÷ ' + mean.toFixed(1) + ' = ' + (mx / mean).toFixed(2) : '');
+  }
+
+  $('dm-step').onclick = () => { stop(); stepOne(); };
+  $('dm-end').onclick = () => { stop(); while (stepOne()); };
+  $('dm-reset').onclick = reset;
+  $('dm-play').onclick = () => {
+    if (timer){ stop(); return; }
+    $('dm-play').textContent = '暫停';
+    timer = setInterval(() => { if (!stepOne()) stop(); }, 260);
+  };
+  ['dm-mode', 'dm-p', 'dm-u'].forEach(id => $(id).addEventListener('input', reset));
+  reset();
+})();
+</script>
+</body>
+</html>

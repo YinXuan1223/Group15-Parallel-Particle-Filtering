@@ -99,6 +99,60 @@ double lookup_L3(const double* C, const double* u, std::int32_t* a, std::size_t 
   });
 }
 
+// L3d: same per-block work as L3 (one binary search, then the merge walk), but
+// on chunks_per_thread * p smaller blocks scheduled dynamically. A block that
+// contains a long walk still costs its walk, but the other threads take over
+// the remaining blocks meanwhile. Also adapts to threads that run slower
+// (e.g. two hyper-threads sharing one core), which no static split can.
+double lookup_L3d(const double* C, const double* u, std::int32_t* a, std::size_t N,
+                  int chunks_per_thread) {
+  const std::size_t nchunk = static_cast<std::size_t>(std::max(1, chunks_per_thread)) *
+                             static_cast<std::size_t>(max_threads());
+  return timed_dynamic(nchunk, [=](std::size_t c) {
+    const std::size_t kb = N * c / nchunk, ke = N * (c + 1) / nchunk;
+    if (kb >= ke) return;
+    std::size_t i = static_cast<std::size_t>(find_ancestor(C, N, u[kb]));
+    for (std::size_t k = kb; k < ke; ++k) {
+      while (i + 1 < N && C[i] <= u[k]) ++i;
+      a[k] = static_cast<std::int32_t>(i);
+    }
+  });
+}
+
+// L4: Merge Path (Green et al. 2012; Odeh et al. 2012). The L2 loop is a merge
+// of the advance items C[0..N-2] (taken when C[i] <= u[k]) and the write items
+// u[0..N-1]: exactly 2N-1 steps from state (i,k) = (0,0) to (N-1,N), counting
+// the final advances of i after the last write. After d steps the state lies on
+// the diagonal i + k = d, and k is the largest value with u[k-1] < C[d-k]
+// (write k-1 happened before advancing past C[d-k]); that predicate is true
+// then false along the diagonal, so it is found by binary search. Each thread
+// takes an equal range of steps [db, de), so the walk itself is balanced.
+double lookup_L4(const double* C, const double* u, std::int32_t* a, std::size_t N) {
+  if (N == 0) return 1.0;
+  const std::size_t nC = N - 1;     // advances of i: C[0..N-2]
+  const std::size_t total = nC + N;  // + N writes
+  return timed_blocks(total, [=](std::size_t db, std::size_t de) {
+    if (db >= de) return;
+    // Starting state on diagonal db: largest k in [lo, hi] with u[k-1] < C[db-k].
+    // i = db-k = nC means every advance is done (C[N-1] acts as +infinity).
+    std::size_t lo = db > nC ? db - nC : 0, hi = std::min(db, N);
+    while (lo < hi) {
+      const std::size_t k = lo + (hi - lo + 1) / 2;  // k >= 1, db-k <= nC
+      if (db - k >= nC || u[k - 1] < C[db - k]) lo = k;
+      else hi = k - 1;
+    }
+    std::size_t k = lo, i = db - lo;
+    for (std::size_t d = db; d < de; ++d) {
+      if (k < N && (i + 1 >= N || C[i] > u[k])) {
+        a[k] = static_cast<std::int32_t>(i);  // write step
+        ++k;
+      } else {
+        ++i;  // advance step (also the trailing advances after the last write)
+      }
+    }
+  });
+}
+
 // ------------------------------------------------------------------ gather
 double gather(bool par, const Particles& in, const std::int32_t* a, Particles& out) {
   const std::size_t N = in.size();

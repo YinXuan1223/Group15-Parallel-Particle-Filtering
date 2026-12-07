@@ -111,6 +111,8 @@ Result run(const Scenario& s, const PresentConfig& c) {
       case Lookup::L1: imbL += lookup_L1(c.p_lookup, C.data(), u.data(), a.data(), N); break;
       case Lookup::L2: imbL += lookup_L2(C.data(), u.data(), a.data(), N); break;
       case Lookup::L3: imbL += lookup_L3(C.data(), u.data(), a.data(), N); break;
+      case Lookup::L3d: imbL += lookup_L3d(C.data(), u.data(), a.data(), N); break;
+      case Lookup::L4: imbL += lookup_L4(C.data(), u.data(), a.data(), N); break;
     }
     r.st.lookup += wall_time() - t0;
 
@@ -138,7 +140,7 @@ R"(Usage: pf_present [--key value ...]
   --par      none               comma list of stages that run with OpenMP:
                                 predict,weight,normalize,scan,sample,lookup,gather  (or "all")
   --method   multinomial|systematic   (default multinomial)
-  --lookup   L1|L2|L3                 (default L1; L2 is always serial, L3 always parallel)
+  --lookup   L1|L2|L3|L3d|L4          (default L1; L2 is always serial, L3/L3d/L4 always parallel)
   --policy   always|ess               (default always: resample every step)
   --N 1e5  --T 100  --seed 1  --reps 10  --warmup 1  --threads 0 (0 = OMP_NUM_THREADS)
   --traj cv|u|heart  (default cv)
@@ -172,6 +174,8 @@ int main(int argc, char** argv) {
   if (lk == "L1") c.lookup = Lookup::L1;
   else if (lk == "L2") c.lookup = Lookup::L2;
   else if (lk == "L3") c.lookup = Lookup::L3;
+  else if (lk == "L3d") c.lookup = Lookup::L3d;
+  else if (lk == "L4") c.lookup = Lookup::L4;
   else { std::cerr << "bad --lookup\n"; return 1; }
   if (c.method == Method::Multinomial && c.lookup != Lookup::L1) {
     std::cerr << "multinomial samples are unsorted: only L1 is valid\n";
@@ -196,10 +200,10 @@ int main(int argc, char** argv) {
       par.insert(tok);
     }
   }
-  // L2 is serial by construction, L3 parallel by construction: make the
+  // L2 is serial by construction, L3/L3d/L4 parallel by construction: make the
   // recorded "lookup" flag say what actually ran.
   if (c.lookup == Lookup::L2) par.erase("lookup");
-  if (c.lookup == Lookup::L3) par.insert("lookup");
+  if (c.lookup == Lookup::L3 || c.lookup == Lookup::L3d || c.lookup == Lookup::L4) par.insert("lookup");
   c.p_predict = par.count("predict");
   c.p_weight = par.count("weight");
   c.p_normalize = par.count("normalize");

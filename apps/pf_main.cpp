@@ -20,7 +20,8 @@ static void usage() {
 R"(Usage: pf_main [--key value ...]
   --mode     seq|omp                  (default omp)
   --method   multinomial|systematic   (default systematic)
-  --lookup   auto|L1|L2|L3            (auto: multinomial->L1, seq+systematic->L2, omp+systematic->L3)
+  --lookup   auto|L1|L2|L3|L3d|L4     (auto: multinomial->L1, seq+systematic->L2, omp+systematic->L3;
+                                       L3d = L3 with dynamic chunks, L4 = Merge Path)
   --scan     auto|seq|par             (auto: seq mode->seq, omp mode->par)
   --policy   ess|always               (resample when N_eff < ratio*N, or every step)
   --ess-ratio 0.5
@@ -76,6 +77,9 @@ int main(int argc, char** argv) {
   if (lk == "L1") fc.lookup = Lookup::L1;
   else if (lk == "L2") fc.lookup = Lookup::L2;
   else if (lk == "L3") fc.lookup = Lookup::L3;
+  else if (lk == "L3d") fc.lookup = Lookup::L3d;
+  else if (lk == "L4") fc.lookup = Lookup::L4;
+  else if (lk != "auto") { std::cerr << "--lookup must be auto|L1|L2|L3|L3d|L4\n"; return 1; }
   else if (fc.method == Method::Multinomial) fc.lookup = Lookup::L1;
   else fc.lookup = fc.parallel ? Lookup::L3 : Lookup::L2;
 

@@ -11,7 +11,8 @@
 namespace pf {
 
 enum class Method { Multinomial, Systematic };
-enum class Lookup { L1, L2, L3 };
+// L3d (dynamic chunks) and L4 (Merge Path) are load-balanced forms of L3.
+enum class Lookup { L1, L2, L3, L3d, L4 };
 enum class ScanKind { Seq, Par };
 enum class Policy { ESS, Always };
 

@@ -37,6 +37,7 @@
 | E5 | Prefix scan：平行 vs 循序、crossover | Q4 | `resample.csv`、`e2e.csv` | `scan_crossover.png`、`scan_gain_e2e_*.png` |
 | E6 | （補充）實體核心 vs HT | Q1/Q2 延伸 | `e2e.csv` | 由 E1/E2 的圖解讀 p = 6 前後的變化 |
 | E7 | （補充）ESS 觸發 vs 每步 resample | Q2 延伸 | `e2e.csv` | `resample_count`、兩種 policy 的總時間比較 |
+| E8 | （延伸）L3 的負載平衡改良：L3d（dynamic 細切）、L4（Merge Path） | Q3 延伸 | `balance_resample_*.csv`、`balance_e2e_*.csv` | `balance_threads_*.png`、`balance_speedup_vs_N.png`、`balance_chunks_*.png`、`balance_e2e_always.png` |
 
 E1、E2、E3（e2e 部分）、E6、E7 都來自同一批 `run_scaling.sh` 的資料，不需要另外跑。
 **實際要送的只有三類 job：scaling、resample、accuracy。** 課程叢集的 QoS（`pp_qos`）規定每個 job 最多跑 30 分鐘，
@@ -297,6 +298,83 @@ login node 若沒有 pandas 或 matplotlib，就把 `results/` 整個資料夾�
     實際比例以 `resample_count` 為準。
   - ESS policy 的總時間較短；因為 scaling 較差的 resample 佔比也較低，speedup 會略高。
 
+### E8　（延伸）L3 的負載平衡改良：L3d 與 L4
+
+E3 發現 L3 在偏斜權重下不平衡（伺服器 N = 1e6：6 thread 2.01、12 thread 3.04，加速從均勻的 4.0× 掉到 2.5×）。
+原因是 L3 平均分配的是**樣本點 u**，但每個 thread 的工作是「寫 N/p 個 a[k]」加上「i 往前走 W_q 步」，
+W_q 由權重決定。E8 比較兩種改法，**原本的 L1/L2/L3 都保留**，新 kernel 是另外加的：
+
+| 名稱 | 程式 | 怎麼分工作 | 額外成本 | 能處理的不平衡 |
+|---|---|---|---|---|
+| L3 | `lookup_L3` | p 段等長的 k，static | p 次二分搜尋 | 無 |
+| L3d | `lookup_L3d(…, c)` | c·p 段等長的 k，`schedule(dynamic, 1)`；預設 c = 16 | c·p 次二分搜尋＋每段一次排程同步 | 分散在多段的長走訪；HT／慢核心（動態分配會自動少給慢的 thread） |
+| L4 | `lookup_L4` | 把 L2 的 2N−1 **步**（N−1 次前進＋N 次寫出）平均分給 p 個 thread；每個 thread 在自己的起點對角線 d 上二分搜尋最大的 k 使 u[k−1] < C[d−k] | p 次二分搜尋；迴圈每步多一個分支 | 任何權重分佈（每個 thread 的步數相差 ≤ 1）；**不處理**硬體速度不一（HT） |
+
+- **正確性（E0 新增）**：`test_correctness` 的 [4b]：L3d（1/16/1000 段）、L4 在 filter 的 CDF 上和 L2 逐位元相同；
+  1800 個壓力測試（N = 1～1e5、5 種權重形狀含全零區段與長間隙、U ∈ {0, 0.5, 0.999}、1～16 thread）；
+  u_k 剛好等於 C_i 的平手情況在 1～15 thread（涵蓋所有切點對角線）；filter 用 L3/L3d/L4 的 RMSE 相同。
+  已用兩個刻意改錯的版本確認測試抓得到錯：L4 切點條件 `<` 改 `<=`、walk 條件 `<=` 改 `<`，都會 FAIL。
+- **新的權重分佈 `gap`**（只給 E8 用，`--dist all` 仍是原本三種）：前 1% 粒子 37% 質量、後 1% 粒子 63%，
+  中間 98% 粒子共 0.1%。u = 0.37 對 p ≤ 12 都不在 thread 邊界上，所以 L3 會有**一個 thread 走過約 0.98N 步**；
+  L3d 也一樣，因為整段間隙落在**同一段**裡。這是區分 L3d 和 L4 的關鍵分佈。
+
+**要送的 job**（`bash scripts/submit_jobs.sh --loop balance`，四個 job，都遠小於 30 分鐘）：
+
+| job | 內容 | 預估 |
+|---|---|---|
+| `balance_resample_small` | micro-benchmark，`--set balance`：L2、L3、L3d（c = 4、16、64）、L4；4 種權重；N = 1e3～3e5；REPS = 21 | 約 2 分鐘 |
+| `balance_resample_large` | 同上，N = 1e6、3e6、1e7，REPS = 11 | 約 3 分鐘 |
+| `balance_e2e_cv` | filter，systematic、平行 scan、policy = always，lookup = L3／L3d／L4，N = 1e5、1e6，REPS = 5（含 seq 基準） | 約 10 分鐘 |
+| `balance_e2e_heart` | 同上，heart 軌跡（過程雜訊較大，權重退化程度不同） | 約 10 分鐘 |
+
+畫圖：`python3 scripts/plot_balance.py`（另可加 `--N 1e6 --chunks 16`）→ `results/figs/balance_*.png`、
+`balance_summary_micro.csv`、`balance_summary_e2e.csv`。這些檔案名稱不符合 `merge_results.sh` 的 `e2e_*`／`resample_*`，
+所以不會混進主實驗的資料。
+
+- **目的**：
+  1. L3 的不平衡能不能靠演算法消除？兩種方法各消除哪一種不平衡？
+  2. 消除不平衡之後，偏斜權重的加速能不能回到均勻權重的水準？
+  3. 均勻權重（本來就平衡）時，新方法的額外成本多大？
+  4. 在真正的 filter 裡值不值得換？
+- **看什麼**：
+  - `balance_threads_N1e6.png`：四種權重 × thread 數。上排是時間（灰色虛線 = L2 單 thread），下排是 imbalance。
+  - `balance_speedup_vs_N.png`：p = 6、12 時，相對 L2 的加速隨 N 的變化（虛線 = 理想 p 倍）。
+  - `balance_chunks_N1e6.png`：L3d 的段數 c = 4、16、64 對加速的影響，L3、L4 當參考線。
+  - `balance_e2e_always.png`：filter 裡的 lookup 加速、`imb_lookup`、整體加速。
+  - `balance_summary_micro.csv`：每個設定的 `speedup_vs_L2` 與 `speedup_vs_L3`。
+- **理論預期**：
+  - **uniform**：L3 本來就平衡，三者時間相近。L4 每一步多一個分支（L3 是緊湊的 while 迴圈），可能慢 0～15%；
+    L3d 在小 N 時（例如 N = 1e4、p = 12、c = 16，每段只有約 50 個元素）排程成本明顯，大 N 時可忽略。
+  - **peaked、skewed**：L4 的 imbalance 應降到約 1.0～1.1，加速接近 uniform 的曲線
+    （N = 1e6、6 thread 從約 2.5× 回到約 4×）。L3d 應介於 L3 和 L4 之間，c 越大越接近 L4。
+  - **gap**：
+    - L3：時間約為 0.98N（走間隙）+ N/p（寫出），相對 L2 的 2N 步，加速上限約 2 ⁄ (0.98 + 1/p) ≈ 1.7～1.9。
+    - L3d：**幾乎沒有改善**，因為整段間隙在同一段裡，那一段的成本不會變。
+    - L4：imbalance ≈ 1，加速接近 uniform。這是 L4 相對 L3d 最明確的優勢。
+  - **p = 8、10（HT 不對稱）**：有些核心跑 2 個 thread、有些跑 1 個。L4 的步數相等，但慢的 thread 還是慢，
+    所以 **uniform 權重下 L4 的 imbalance 在 p = 8 也會大於 1，這部分是純硬體造成的**。L3d 的動態分配能吸收，
+    imbalance 應最低。用這一點把「演算法造成的不平衡」和「硬體造成的不平衡」分開。
+  - **大 N（≥ 1e6，超過 L3 cache）**：三者都受記憶體頻寬限制，絕對加速都會降。但不平衡時只有一個 thread 在工作，
+    用不滿頻寬，所以平衡後仍應有改善。
+  - **段數 c**：c 越大，平衡越好、排程與二分搜尋成本越高。預期 c = 16 在大 N 是好的折衷，小 N 時 c = 4 較好。
+  - **filter 內**：E3 量到 `imb_lookup` 只有 1.02～1.06，lookup 約占總時間 4%，
+    所以 L3d/L4 的 lookup 時間應和 L3 相差 5% 以內，整體時間差 < 1%。heart 軌跡的權重較集中，差距可能稍大，但仍很小。
+- **本機 smoke test 的初步觀察**（只看 imbalance；本機是 Intel Core 5 120U，2 個 P-core + 8 個 E-core 的混合架構，
+  而且 MinGW 的計時器解析度只有 1 ms，**時間數字不可信**）：N = 1e7、12 thread 時，
+  skewed 的 imbalance：L3 2.44 → L3d16 1.72 → L4 1.09；gap：L3 3.21 → L3d16 2.56 → L4 1.10，和預期方向一致。
+  uniform 下 L4 的 imbalance 卻有 1.3，正是混合架構下「步數相等、核心速度不同」的效果。
+- **不符合預期時的可能原因**：
+  - **L4 在 uniform 明顯比 L3 慢（> 15%）**：每步的分支預測失敗。可以改寫成「先用 L3 式的 while 走到下一個寫出點」
+    的混合迴圈，但要小心不能超過分到的步數。
+  - **L4 平衡了，但偏斜權重的時間沒有變短**：走訪（前進）和寫出的成本不同（前進只讀 C，寫出還要讀 u、寫 a），
+    步數相等不代表時間相等。看 imbalance 是否真的接近 1；若是，問題在記憶體頻寬而不是平衡。
+  - **L3d 在 gap 也有改善**：間隙剛好被段的邊界切開了（例如改了 c 或 p）。用 `--chunks` 換別的值確認。
+  - **小 N 時 L3d、L4 比 L3 慢很多**：額外的二分搜尋和排程成本相對工作量太大，這是預期中的，報告要說明交叉點。
+  - **p = 8 時 L3d 沒有比 L4 好**：`OMP_PROC_BIND=close` 讓 thread 的位置固定，動態分配仍能補償；
+    若沒有，檢查 `results/machine_info.txt` 確認 HT 的配置。
+- **延伸（沒有實作）**：gap 這種情況，L3d 若把 while 換成 galloping search（1、2、4、8… 往前跳再二分），
+  長走訪的成本從 W 降到約 2 log W，可以和 L3d 搭配。
+
 ---
 
 ## 5. 補充分析用的程式碼
@@ -348,6 +426,6 @@ for (tr, N), g in a.groupby(["traj", "N"]):
 | Correctness | E0 |
 | Q1 End-to-end speedup | E1（兩張 speedup 圖、speedup 表）＋E6 |
 | Q2 Stage breakdown | E2（breakdown 圖、per-stage speedup 表、gather 頻寬）＋E7 |
-| Q3 Resampling methods | E3（lookup 圖、micro-benchmark、imbalance）＋E4（RMSE boxplot、軌跡圖、成對檢定） |
+| Q3 Resampling methods | E3（lookup 圖、micro-benchmark、imbalance）＋E4（RMSE boxplot、軌跡圖、成對檢定）＋E8（L3 的負載平衡改良） |
 | Q4 Prefix scan | E5（crossover 圖、e2e scan gain、Amdahl 計算） |
 | Discussion / Limitations | VM 與 HT、Turbo Boost、小 N 的計時雜訊、proposal 中沒有做的部分（stratified resampling、offspring count 統計） |

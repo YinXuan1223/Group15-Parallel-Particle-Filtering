@@ -11,7 +11,8 @@
 #   bash scripts/submit_jobs.sh                    # one round: submit as many as allowed
 #   bash scripts/submit_jobs.sh --loop             # keep submitting every 2 min until all are done
 #   bash scripts/submit_jobs.sh --loop 300 scaling # custom interval; only some groups
-# Groups: scaling resample accuracy (default: all). Long-running, detached (tcsh):
+# Groups: scaling resample accuracy (default: these three), and balance (E8, opt-in:
+#   bash scripts/submit_jobs.sh --loop balance). Long-running, detached (tcsh):
 #   nohup bash scripts/submit_jobs.sh --loop >& results/submit.log &
 #
 # Every job writes its own CSV. A job counts as done when its CSV has data and it
@@ -84,6 +85,17 @@ round() {
   submit resample results/resample_3e6.csv   resample NS=3000000 REPS=11
   submit resample results/resample_1e7_a.csv resample NS=10000000 REPS=7 THREAD_LIST="1 2 3 4"
   submit resample results/resample_1e7_b.csv resample NS=10000000 REPS=7 THREAD_LIST="6 8 10 12"
+  # E8 (opt-in group "balance"): load-balanced lookups L3d / L4 vs L3. Written to
+  # results/balance_*.csv, which merge_results.sh does not touch; plot with
+  # scripts/plot_balance.py.
+  local bal=(DISTS=uniform,peaked,skewed,gap SET=balance CHUNKS=4,16,64)
+  submit balance results/balance_resample_small.csv resample "${bal[@]}" \
+    NS="1000 3000 10000 30000 100000 300000" REPS=21                                  # ~2 min
+  submit balance results/balance_resample_large.csv resample "${bal[@]}" \
+    NS="1000000 3000000 10000000" REPS=11                                             # ~3 min
+  local e2e=(METHODS=systematic SCANS=par SYS_LOOKUPS="L3 L3d L4" POLICIES=always REPS=5)
+  submit balance results/balance_e2e_cv.csv    scaling "${e2e[@]}" NS="100000 1000000" TRAJ=cv     # ~10 min
+  submit balance results/balance_e2e_heart.csv scaling "${e2e[@]}" NS="100000 1000000" TRAJ=heart  # ~10 min
   echo "[$(date +%H:%M:%S)] done=$done_n  queued/running=$active (sent now: $sent)  not yet submitted=$waiting"
 }
 

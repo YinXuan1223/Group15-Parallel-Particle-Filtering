@@ -2,7 +2,7 @@
 # Step-by-step acceleration of the particle filter at a fixed N (default 1e5).
 # Every step changes ONE thing relative to the step before it (see README.md).
 #
-# Tunable: N, T, REPS, WARMUP, THREADS, POLICY, TRAJ, OUT, STEPS (subset, e.g. "S0 S1")
+# Tunable: N, T, REPS, WARMUP, THREADS, POLICY, OUT, STEPS (subset, e.g. "S0 S1")
 #   THREAD_LIST="1 2 4 ..."  run every parallel step at each of these thread counts
 #   (thread-scaling job); the fully sequential step S0 still runs once.
 set -euo pipefail
@@ -17,7 +17,6 @@ WARMUP=${WARMUP:-2}
 THREADS=${THREADS:-12}
 THREAD_LIST=${THREAD_LIST:-$THREADS}
 POLICY=${POLICY:-always}
-TRAJ=${TRAJ:-cv}
 OUT=${OUT:-results/steps.csv}
 mkdir -p results
 [[ -x $BIN || -x $BIN.exe ]] || { echo "build first: make (in presentation_exp/)" >&2; exit 1; }
@@ -55,7 +54,7 @@ STEP_TABLE=(
 trim() { local s=$1; s=${s#"${s%%[![:space:]]*}"}; echo "${s%"${s##*[![:space:]]}"}"; }
 want() { [[ -z ${STEPS:-} || " $STEPS " == *" $1 "* ]]; }
 
-echo "[steps] N=$N T=$T reps=$REPS warmup=$WARMUP threads={ $THREAD_LIST } policy=$POLICY traj=$TRAJ -> $OUT" >&2
+echo "[steps] N=$N T=$T reps=$REPS warmup=$WARMUP threads={ $THREAD_LIST } policy=$POLICY -> $OUT" >&2
 for row in "${STEP_TABLE[@]}"; do
   IFS='|' read -r step method lookup par desc <<< "$row"
   step=$(trim "$step"); method=$(trim "$method"); lookup=$(trim "$lookup"); par=$(trim "$par")
@@ -63,7 +62,7 @@ for row in "${STEP_TABLE[@]}"; do
   if [[ $par == none ]]; then plist=1; else plist=$THREAD_LIST; fi
   for p in $plist; do
     OMP_NUM_THREADS=$p $BIN --step "$step" --desc "$(trim "$desc")" --par "$par" \
-      --method "$method" --lookup "$lookup" --policy "$POLICY" --traj "$TRAJ" \
+      --method "$method" --lookup "$lookup" --policy "$POLICY" \
       --N "$N" --T "$T" --reps "$REPS" --warmup "$WARMUP" --threads "$p" --out "$OUT"
   done
 done

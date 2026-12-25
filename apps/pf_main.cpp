@@ -20,20 +20,22 @@ static void usage() {
 R"(Usage: pf_main [--key value ...]
   --mode     seq|omp                  (default omp)
   --method   multinomial|systematic   (default systematic)
-  --lookup   auto|L1|L2|L3            (auto: multinomial->L1, seq+systematic->L2, omp+systematic->L3)
+  --lookup   auto|L1|L2|L3|L3d|L4     (auto: multinomial->L1, seq+systematic->L2, omp+systematic->L3;
+                                       L3d = L3 with dynamic chunks, L4 = Merge Path)
   --scan     auto|seq|par             (auto: seq mode->seq, omp mode->par)
   --policy   ess|always               (resample when N_eff < ratio*N, or every step)
   --ess-ratio 0.5
   --N 10000   --T 100   --seed 1   --seeds 1   --reps 1   --warmup 0
   --threads 0 (0 = use OMP_NUM_THREADS)
-  --traj     cv|u|heart              (ground truth: constant velocity, U shape, heart)
-  --q-pos -1  --q-vel -1   (filter process-noise std; <0 = per-trajectory default)
+  --q-pos -1  --q-vel -1   (filter process-noise std; <0 = same as the ground truth)
   --landmarks 6   --sigma-range 1.0
   --out results/e2e.csv    (append CSV; prints to stdout if empty)
   --trace file.csv         (per-step estimates for the first seed)
 )";
 }
 
+// The traj column is always "cv" (constant velocity): kept so that new rows still
+// match, and can be appended to / merged with, CSV files from earlier runs.
 static const char* kHeader =
     "mode,method,lookup,scan,policy,N,T,threads,seed,rep,total,init,predict,weight,"
     "normalize,scan_t,sample,lookup_t,gather,resample_count,rmse,mean_ess,imb_lookup,imb_gather,"
@@ -50,7 +52,7 @@ int main(int argc, char** argv) {
       {"policy", "ess"}, {"ess-ratio", "0.5"}, {"N", "10000"}, {"T", "100"},
       {"seed", "1"}, {"seeds", "1"}, {"reps", "1"}, {"warmup", "0"}, {"threads", "0"},
       {"landmarks", "6"}, {"sigma-range", "1.0"}, {"out", ""}, {"trace", ""},
-      {"traj", "cv"}, {"q-pos", "-1"}, {"q-vel", "-1"}};
+      {"q-pos", "-1"}, {"q-vel", "-1"}};
   for (int i = 1; i < argc; ++i) {
     std::string k = argv[i];
     if (k == "-h" || k == "--help") { usage(); return 0; }
@@ -76,6 +78,9 @@ int main(int argc, char** argv) {
   if (lk == "L1") fc.lookup = Lookup::L1;
   else if (lk == "L2") fc.lookup = Lookup::L2;
   else if (lk == "L3") fc.lookup = Lookup::L3;
+  else if (lk == "L3d") fc.lookup = Lookup::L3d;
+  else if (lk == "L4") fc.lookup = Lookup::L4;
+  else if (lk != "auto") { std::cerr << "--lookup must be auto|L1|L2|L3|L3d|L4\n"; return 1; }
   else if (fc.method == Method::Multinomial) fc.lookup = Lookup::L1;
   else fc.lookup = fc.parallel ? Lookup::L3 : Lookup::L2;
 
@@ -97,12 +102,6 @@ int main(int argc, char** argv) {
   sc.T = std::stoi(opt["T"]);
   sc.num_landmarks = std::stoi(opt["landmarks"]);
   sc.sigma_range = std::stod(opt["sigma-range"]);
-  try {
-    sc.traj = parse_trajectory(opt["traj"]);
-  } catch (const std::exception& e) {
-    std::cerr << e.what() << "\n";
-    return 1;
-  }
   const std::uint64_t seed0 = std::stoull(opt["seed"]);
   const int seeds = std::stoi(opt["seeds"]), reps = std::stoi(opt["reps"]),
             warmup = std::stoi(opt["warmup"]);
@@ -138,7 +137,7 @@ int main(int argc, char** argv) {
            << r.total << ',' << s.init << ',' << s.predict << ',' << s.weight << ','
            << s.normalize << ',' << s.scan << ',' << s.sample << ',' << s.lookup << ','
            << s.gather << ',' << r.resample_count << ',' << r.rmse << ',' << r.mean_ess << ','
-           << r.imb_lookup << ',' << r.imb_gather << ',' << to_string(sc.traj) << ','
+           << r.imb_lookup << ',' << r.imb_gather << ",cv,"
            << r.q_pos << ',' << r.q_vel << '\n';
       totals.push_back(r.total);
       rmses.push_back(r.rmse);
@@ -147,8 +146,8 @@ int main(int argc, char** argv) {
       if (fc.keep_trace) {
         std::ofstream tf(opt["trace"]);
         tf << std::setprecision(9);
-        // Comment line (pandas: comment="#"): shape, start point x0, landmarks.
-        tf << "# traj=" << to_string(sc.traj) << " start=" << scen.cfg.x0 << ','
+        // Comment line (pandas: comment="#"): start point x0, landmarks.
+        tf << "# traj=cv start=" << scen.cfg.x0 << ','
            << scen.cfg.y0 << " landmarks=";
         for (int j = 0; j < scen.M(); ++j)
           tf << (j ? ";" : "") << scen.lx[static_cast<std::size_t>(j)] << ','
@@ -170,9 +169,9 @@ int main(int argc, char** argv) {
     return v.size() % 2 ? v[m] : 0.5 * (v[m - 1] + v[m]);
   };
   std::fprintf(stderr,
-               "[pf] traj=%s mode=%s method=%s lookup=%s scan=%s policy=%s N=%zu T=%d threads=%d "
+               "[pf] mode=%s method=%s lookup=%s scan=%s policy=%s N=%zu T=%d threads=%d "
                "median_total=%.4fs median_rmse=%.3f resamples(last)=%d\n",
-               to_string(sc.traj), fc.parallel ? "omp" : "seq", to_string(fc.method),
+               fc.parallel ? "omp" : "seq", to_string(fc.method),
                to_string(fc.lookup),
                to_string(fc.scan), to_string(fc.policy), fc.N, sc.T, threads, median(totals),
                median(rmses), last_rs);

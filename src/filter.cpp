@@ -10,7 +10,15 @@
 namespace pf {
 
 const char* to_string(Method m) { return m == Method::Multinomial ? "multinomial" : "systematic"; }
-const char* to_string(Lookup l) { return l == Lookup::L1 ? "L1" : (l == Lookup::L2 ? "L2" : "L3"); }
+const char* to_string(Lookup l) {
+  switch (l) {
+    case Lookup::L1: return "L1";
+    case Lookup::L2: return "L2";
+    case Lookup::L3d: return "L3d";
+    case Lookup::L4: return "L4";
+    default: return "L3";
+  }
+}
 const char* to_string(ScanKind s) { return s == ScanKind::Seq ? "seq" : "par"; }
 const char* to_string(Policy p) { return p == Policy::ESS ? "ess" : "always"; }
 
@@ -25,9 +33,9 @@ std::string sanitize(FilterConfig& fc) {
       fc.scan = ScanKind::Seq;
       note += "seq mode -> scan forced to seq. ";
     }
-    if (fc.lookup == Lookup::L3) {
+    if (fc.lookup == Lookup::L3 || fc.lookup == Lookup::L3d || fc.lookup == Lookup::L4) {
+      note += std::string("seq mode -> ") + to_string(fc.lookup) + " replaced by its serial form L2. ";
       fc.lookup = Lookup::L2;
-      note += "seq mode -> L3 replaced by its serial form L2. ";
     }
   }
   return note;
@@ -149,10 +157,10 @@ RunResult run_filter(const Scenario& s, const FilterConfig& fc) {
   const double lwN = -std::log(static_cast<double>(N)), wN = 1.0 / static_cast<double>(N);
 
   // The filter's model: same dt and initial state as the scenario, but its own
-  // process noise (equal to the truth's for cv, larger for u / heart).
+  // process noise (default: equal to the truth's).
   SimConfig model = s.cfg;
-  model.sigma_pos = fc.q_pos >= 0.0 ? fc.q_pos : s.q_pos;
-  model.sigma_vel = fc.q_vel >= 0.0 ? fc.q_vel : s.q_vel;
+  model.sigma_pos = fc.q_pos >= 0.0 ? fc.q_pos : s.cfg.sigma_pos;
+  model.sigma_vel = fc.q_vel >= 0.0 ? fc.q_vel : s.cfg.sigma_vel;
   r.q_pos = model.sigma_pos;
   r.q_vel = model.sigma_vel;
 
@@ -209,6 +217,8 @@ RunResult run_filter(const Scenario& s, const FilterConfig& fc) {
       case Lookup::L1: imbL += lookup_L1(par, C.data(), u.data(), a.data(), N); break;
       case Lookup::L2: imbL += lookup_L2(C.data(), u.data(), a.data(), N); break;
       case Lookup::L3: imbL += lookup_L3(C.data(), u.data(), a.data(), N); break;
+      case Lookup::L3d: imbL += lookup_L3d(C.data(), u.data(), a.data(), N); break;
+      case Lookup::L4: imbL += lookup_L4(C.data(), u.data(), a.data(), N); break;
     }
     r.st.lookup += wall_time() - t0;
 

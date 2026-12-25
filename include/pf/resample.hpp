@@ -36,6 +36,14 @@ void samples_systematic(bool par, const CounterRNG& rng, double* u, std::size_t 
 double lookup_L1(bool par, const double* C, const double* u, std::int32_t* a, std::size_t N);
 double lookup_L2(const double* C, const double* u, std::int32_t* a, std::size_t N);  // serial merge walk
 double lookup_L3(const double* C, const double* u, std::int32_t* a, std::size_t N);  // parallel merge walk
+// L3d: L3 cut into chunks_per_thread * p chunks handed out dynamically, so a
+// thread stuck on a long walk does not hold up the others' remaining work.
+double lookup_L3d(const double* C, const double* u, std::int32_t* a, std::size_t N,
+                  int chunks_per_thread = 16);
+// L4: Merge Path. The L2 walk is 2N-1 steps (N-1 advances of i, N writes of a[k]);
+// each thread takes an equal share of the STEPS, starting at the point a binary
+// search on its diagonal finds, so the work is balanced whatever the weights.
+double lookup_L4(const double* C, const double* u, std::int32_t* a, std::size_t N);
 
 // out[k] = in[a_k]  (separate output buffer; caller swaps).
 double gather(bool par, const Particles& in, const std::int32_t* a, Particles& out);

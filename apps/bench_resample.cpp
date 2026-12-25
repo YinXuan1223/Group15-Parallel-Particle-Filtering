@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <iostream>
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,15 @@ static std::vector<double> make_weights(const std::string& dist, std::size_t N) 
   } else if (dist == "skewed") {
     // Exponentially decaying mass: front-heavy with a long light tail.
     for (std::size_t i = 0; i < N; ++i) w[i] = std::exp(-10.0 * static_cast<double>(i) / n);
+  } else if (dist == "gap") {
+    // Worst case for L3: 37% of the mass on the first 1% of particles, 63% on the
+    // last 1%, a 98% run of near-zero weights (0.1% of the mass) in between. The
+    // sample u = 0.37 where the gap sits is never a block boundary for p <= 12,
+    // so one thread (and, for L3d, one chunk) walks ~0.98 N steps alone.
+    const std::size_t m = std::max<std::size_t>(1, N / 100);
+    std::fill(w.begin(), w.end(), 0.001 / n);
+    for (std::size_t i = 0; i < m && i < N; ++i) w[i] = 0.37 / static_cast<double>(m);
+    for (std::size_t i = N - std::min(m, N); i < N; ++i) w[i] = 0.629 / static_cast<double>(m);
   } else {
     throw std::invalid_argument("unknown dist " + dist);
   }
@@ -68,12 +78,14 @@ static Stat measure(int warmup, int reps, const std::function<double()>& f) {
 int main(int argc, char** argv) {
   std::map<std::string, std::string> opt = {{"N", "1000000"}, {"dist", "all"}, {"reps", "11"},
                                             {"warmup", "2"}, {"threads", "0"}, {"seed", "1"},
-                                            {"out", ""}};
+                                            {"out", ""}, {"set", "all"}, {"chunks", "16"}};
   for (int i = 1; i < argc; ++i) {
     std::string k = argv[i];
     if (k.rfind("--", 0) != 0 || i + 1 >= argc || !opt.count(k.substr(2))) {
-      std::cerr << "usage: bench_resample --N 1e6 --dist all|uniform|peaked|skewed "
-                   "--reps 11 --warmup 2 --threads 0 --out results/resample.csv\n";
+      std::cerr << "usage: bench_resample --N 1e6 --dist all|<list of uniform,peaked,skewed,gap> "
+                   "--reps 11 --warmup 2 --threads 0 --out results/resample.csv\n"
+                   "       --set all|balance   (balance: only the L2/L3/L3d/L4 lookups)\n"
+                   "       --chunks 16         (comma list of L3d chunks per thread)\n";
       return 1;
     }
     opt[k.substr(2)] = argv[++i];
@@ -84,8 +96,21 @@ int main(int argc, char** argv) {
   const std::size_t N = static_cast<std::size_t>(std::stod(opt["N"]));
   const int reps = std::stoi(opt["reps"]), warmup = std::stoi(opt["warmup"]);
   const int P = max_threads();
+  auto split = [](const std::string& s) {
+    std::vector<std::string> v;
+    std::stringstream ss(s);
+    std::string tok;
+    while (std::getline(ss, tok, ','))
+      if (!tok.empty()) v.push_back(tok);
+    return v;
+  };
+  // "all" keeps its original meaning (the three distributions of the main experiment).
   std::vector<std::string> dists = {"uniform", "peaked", "skewed"};
-  if (opt["dist"] != "all") dists = {opt["dist"]};
+  if (opt["dist"] != "all") dists = split(opt["dist"]);
+  std::vector<int> chunks;
+  for (const std::string& c : split(opt["chunks"])) chunks.push_back(std::stoi(c));
+  const bool balance_only = opt["set"] == "balance";
+  if (!balance_only && opt["set"] != "all") { std::cerr << "--set must be all|balance\n"; return 1; }
 
   std::ofstream fout;
   std::ostream* out = &std::cout;
@@ -132,6 +157,22 @@ int main(int argc, char** argv) {
         {"gather", "seq", [&] { return gather(false, in, pa, outp); }},
         {"gather", "par", [&] { return gather(true, in, pa, outp); }},
     };
+    // Load-balanced forms of L3: L3d<c> (c chunks per thread, dynamic) and L4 (Merge Path).
+    std::vector<Op> bal;
+    for (int c : chunks)
+      bal.push_back({"lookup", "L3d" + std::to_string(c) + "-systematic",
+                     [&, c] { return lookup_L3d(pC, pus, pa, N, c); }});
+    bal.push_back({"lookup", "L4-systematic", [&] { return lookup_L4(pC, pus, pa, N); }});
+    if (balance_only) {  // only the lookups compared in the load-balance experiment
+      std::vector<Op> keep;
+      for (const Op& o : ops)
+        if (o.variant == "L2-systematic" || o.variant == "L3-systematic") keep.push_back(o);
+      ops = keep;
+      ops.insert(ops.end(), bal.begin(), bal.end());
+    } else {  // full set: insert them after L3, before gather
+      auto it = std::find_if(ops.begin(), ops.end(), [](const Op& o) { return o.op == "gather"; });
+      ops.insert(it, bal.begin(), bal.end());
+    }
     for (const Op& o : ops) {
       // gather uses the ancestors from L2 so its access pattern is realistic
       if (o.op == "gather") lookup_L2(pC, pus, pa, N);
@@ -140,14 +181,23 @@ int main(int argc, char** argv) {
            << ',' << s.mn << ',' << s.mx << ',' << s.imb << '\n';
     }
 
-    // Sanity: L1 / L2 / L3 must agree on identical (C, u).
+    // Sanity: every lookup must agree with L2 on identical (C, u).
     lookup_L2(pC, pus, ref.data(), N);
+    auto same = [&] { return std::memcmp(ref.data(), pa, N * sizeof(std::int32_t)) == 0; };
     lookup_L3(pC, pus, pa, N);
-    const bool ok3 = std::memcmp(ref.data(), pa, N * sizeof(std::int32_t)) == 0;
+    const bool ok3 = same();
     lookup_L1(true, pC, pus, pa, N);
-    const bool ok1 = std::memcmp(ref.data(), pa, N * sizeof(std::int32_t)) == 0;
+    const bool ok1 = same();
+    bool ok3d = true;
+    for (int c : chunks) {
+      lookup_L3d(pC, pus, pa, N, c);
+      ok3d = ok3d && same();
+    }
+    lookup_L4(pC, pus, pa, N);
+    const bool ok4 = same();
     std::cerr << "[bench] dist=" << dist << " N=" << N << " threads=" << P
-              << " L1==L2:" << (ok1 ? "yes" : "NO") << " L3==L2:" << (ok3 ? "yes" : "NO") << "\n";
+              << " L1==L2:" << (ok1 ? "yes" : "NO") << " L3==L2:" << (ok3 ? "yes" : "NO")
+              << " L3d==L2:" << (ok3d ? "yes" : "NO") << " L4==L2:" << (ok4 ? "yes" : "NO") << "\n";
   }
   return 0;
 }

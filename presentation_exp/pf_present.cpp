@@ -58,9 +58,7 @@ Result run(const Scenario& s, const PresentConfig& c) {
   FilterConfig fc;  // only used by init_particles (prior, seed)
   fc.N = N;
   fc.seed = c.seed;
-  SimConfig model = s.cfg;
-  model.sigma_pos = s.q_pos;
-  model.sigma_vel = s.q_vel;
+  const SimConfig& model = s.cfg;  // the filter uses the truth's own model
 
   Result r;
   double se = 0.0, imbL = 0.0;
@@ -143,7 +141,6 @@ R"(Usage: pf_present [--key value ...]
   --lookup   L1|L2|L3|L3d|L4          (default L1; L2 is always serial, L3/L3d/L4 always parallel)
   --policy   always|ess               (default always: resample every step)
   --N 1e5  --T 100  --seed 1  --reps 10  --warmup 1  --threads 0 (0 = OMP_NUM_THREADS)
-  --traj cv|u|heart  (default cv)
   --out file.csv     (append; stdout if empty)
 )";
 }
@@ -154,7 +151,7 @@ int main(int argc, char** argv) {
   std::map<std::string, std::string> opt = {
       {"step", "S0"}, {"desc", ""}, {"par", "none"}, {"method", "multinomial"},
       {"lookup", "L1"}, {"policy", "always"}, {"N", "1e5"}, {"T", "100"}, {"seed", "1"},
-      {"reps", "10"}, {"warmup", "1"}, {"threads", "0"}, {"traj", "cv"}, {"out", ""}};
+      {"reps", "10"}, {"warmup", "1"}, {"threads", "0"}, {"out", ""}};
   for (int i = 1; i < argc; ++i) {
     std::string k = argv[i];
     if (k == "-h" || k == "--help") { usage(); return 0; }
@@ -224,17 +221,12 @@ int main(int argc, char** argv) {
 
   SimConfig sc;
   sc.T = std::stoi(opt["T"]);
-  try {
-    sc.traj = parse_trajectory(opt["traj"]);
-  } catch (const std::exception& e) {
-    std::cerr << e.what() << "\n";
-    return 1;
-  }
   c.seed = std::stoull(opt["seed"]);
   sc.seed = c.seed;
   const Scenario scen = make_scenario(sc);
   const int reps = std::stoi(opt["reps"]), warmup = std::stoi(opt["warmup"]);
 
+  // traj is always "cv"; kept so the CSV format matches earlier results.
   static const char* kHeader =
       "step,desc,method,lookup,par_stages,policy,N,T,threads,rep,total,init,predict,weight,"
       "normalize,scan_t,sample,lookup_t,gather,resample_count,rmse,imb_lookup,traj";
@@ -268,7 +260,7 @@ int main(int argc, char** argv) {
          << threads << ',' << rep << ',' << r.total << ',' << s.init << ',' << s.predict << ','
          << s.weight << ',' << s.normalize << ',' << s.scan << ',' << s.sample << ',' << s.lookup
          << ',' << s.gather << ',' << r.resample_count << ',' << r.rmse << ',' << r.imb_lookup
-         << ',' << to_string(sc.traj) << '\n';
+         << ",cv\n";
     totals.push_back(r.total);
     rmse = r.rmse;
   }

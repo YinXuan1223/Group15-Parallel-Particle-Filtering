@@ -33,7 +33,7 @@ struct FilterConfig {
   double prior_pos_std = 5.0;
   double prior_vel_std = 0.5;
   // Process-noise std used by the filter's prediction (Q of Eq. 1).
-  // < 0 -> use the scenario's recommendation (Scenario::q_pos / q_vel).
+  // < 0 -> same as the truth (SimConfig::sigma_pos / sigma_vel).
   double q_pos = -1.0, q_vel = -1.0;
   bool keep_trace = false;
 };

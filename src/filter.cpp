@@ -157,10 +157,10 @@ RunResult run_filter(const Scenario& s, const FilterConfig& fc) {
   const double lwN = -std::log(static_cast<double>(N)), wN = 1.0 / static_cast<double>(N);
 
   // The filter's model: same dt and initial state as the scenario, but its own
-  // process noise (equal to the truth's for cv, larger for u / heart).
+  // process noise (default: equal to the truth's).
   SimConfig model = s.cfg;
-  model.sigma_pos = fc.q_pos >= 0.0 ? fc.q_pos : s.q_pos;
-  model.sigma_vel = fc.q_vel >= 0.0 ? fc.q_vel : s.q_vel;
+  model.sigma_pos = fc.q_pos >= 0.0 ? fc.q_pos : s.cfg.sigma_pos;
+  model.sigma_vel = fc.q_vel >= 0.0 ? fc.q_vel : s.cfg.sigma_vel;
   r.q_pos = model.sigma_pos;
   r.q_vel = model.sigma_vel;
 

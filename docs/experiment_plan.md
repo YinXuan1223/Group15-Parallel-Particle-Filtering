@@ -227,7 +227,7 @@ login node 若沒有 pandas 或 matplotlib，就把 `results/` 整個資料夾�
 ### E4　追蹤精度：multinomial vs systematic（Q3 精度部分）
 
 - **目的**：比較便宜、容易平行的 systematic resampling，追蹤精度會不會比 multinomial 差？
-  同時檢查 RMSE 怎麼隨 N 變化。只使用 cv（等速直線＋隨機擾動）軌跡：filter 的運動模型和真實軌跡一致、
+  同時檢查 RMSE 怎麼隨 N 變化。真實軌跡是等速直線＋隨機擾動：filter 的運動模型和真實軌跡一致、
   沒有模型誤差，兩種 resampling 方法的差異最不會被其他誤差蓋過。
 - **看什麼**：
   - `rmse_boxplot.png`：各個 N 下兩種方法的 RMSE 分佈（20 個 seed）。
@@ -318,14 +318,13 @@ W_q 由權重決定。E8 比較兩種改法，**原本的 L1/L2/L3 都保留**�
   中間 98% 粒子共 0.1%。u = 0.37 對 p ≤ 12 都不在 thread 邊界上，所以 L3 會有**一個 thread 走過約 0.98N 步**；
   L3d 也一樣，因為整段間隙落在**同一段**裡。這是區分 L3d 和 L4 的關鍵分佈。
 
-**要送的 job**（`bash scripts/submit_jobs.sh --loop balance`，四個 job，都遠小於 30 分鐘）：
+**要送的 job**（`bash scripts/submit_jobs.sh --loop balance`，三個 job，都遠小於 30 分鐘）：
 
 | job | 內容 | 預估 |
 |---|---|---|
 | `balance_resample_small` | micro-benchmark，`--set balance`：L2、L3、L3d（c = 4、16、64）、L4；4 種權重；N = 1e3～3e5；REPS = 21 | 約 2 分鐘 |
 | `balance_resample_large` | 同上，N = 1e6、3e6、1e7，REPS = 11 | 約 3 分鐘 |
 | `balance_e2e_cv` | filter，systematic、平行 scan、policy = always，lookup = L3／L3d／L4，N = 1e5、1e6，REPS = 5（含 seq 基準） | 約 10 分鐘 |
-| `balance_e2e_heart` | 同上，heart 軌跡（過程雜訊較大，權重退化程度不同） | 約 10 分鐘 |
 
 畫圖：`python3 scripts/plot_balance.py`（另可加 `--N 1e6 --chunks 16`）→ `results/figs/balance_*.png`、
 `balance_summary_micro.csv`、`balance_summary_e2e.csv`。這些檔案名稱不符合 `merge_results.sh` 的 `e2e_*`／`resample_*`，
@@ -358,7 +357,7 @@ W_q 由權重決定。E8 比較兩種改法，**原本的 L1/L2/L3 都保留**�
     用不滿頻寬，所以平衡後仍應有改善。
   - **段數 c**：c 越大，平衡越好、排程與二分搜尋成本越高。預期 c = 16 在大 N 是好的折衷，小 N 時 c = 4 較好。
   - **filter 內**：E3 量到 `imb_lookup` 只有 1.02～1.06，lookup 約占總時間 4%，
-    所以 L3d/L4 的 lookup 時間應和 L3 相差 5% 以內，整體時間差 < 1%。heart 軌跡的權重較集中，差距可能稍大，但仍很小。
+    所以 L3d/L4 的 lookup 時間應和 L3 相差 5% 以內，整體時間差 < 1%。
 - **本機 smoke test 的初步觀察**（只看 imbalance；本機是 Intel Core 5 120U，2 個 P-core + 8 個 E-core 的混合架構，
   而且 MinGW 的計時器解析度只有 1 ms，**時間數字不可信**）：N = 1e7、12 thread 時，
   skewed 的 imbalance：L3 2.44 → L3d16 1.72 → L4 1.09；gap：L3 3.21 → L3d16 2.56 → L4 1.10，和預期方向一致。
@@ -410,10 +409,10 @@ print(omp.pivot_table(index="N", columns="threads", values="gather_GBs").round(1
 import pandas as pd
 from scipy.stats import wilcoxon
 a = pd.read_csv("results/accuracy.csv")
-for (tr, N), g in a.groupby(["traj", "N"]):
+for N, g in a[a.traj == "cv"].groupby("N"):
     p = g.pivot_table(index="seed", columns="method", values="rmse")
     diff = p.systematic - p.multinomial
-    print(tr, N, f"median diff={diff.median():+.4f}", f"p={wilcoxon(diff).pvalue:.3f}")
+    print(N, f"median diff={diff.median():+.4f}", f"p={wilcoxon(diff).pvalue:.3f}")
 ```
 
 ---

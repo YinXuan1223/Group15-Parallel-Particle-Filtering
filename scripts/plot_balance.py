@@ -231,6 +231,8 @@ def main():
     if mb is not None:
         micro(mb, outdir, int(a.N), a.chunks)
     ee = load(os.path.join(a.dir, "balance_e2e*.csv"))
+    if ee is not None and "traj" in ee.columns:
+        ee = ee[ee.traj == "cv"]  # older runs may include a removed trajectory
     if ee is not None:
         e2e(ee, outdir)
 

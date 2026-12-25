@@ -68,7 +68,7 @@ round() {
       submit scaling "results/e2e_1e6_${pol}_${m}.csv" scaling NS=1000000 REPS=5 POLICIES=$pol METHODS=$m
     done
   done
-  submit accuracy results/accuracy.csv accuracy NS="1000 10000 100000 1000000" TRAJS=cv  # ~5 min
+  submit accuracy results/accuracy.csv accuracy NS="1000 10000 100000 1000000"  # ~5 min
   submit resample results/resample_small.csv resample NS="1000 3000 10000 30000 100000 300000"
   submit resample results/resample_1e6.csv   resample NS=1000000
   # N=3e6 and 1e7: fixed schedule only. Systematic is split by scan (~19 min each);
@@ -94,8 +94,7 @@ round() {
   submit balance results/balance_resample_large.csv resample "${bal[@]}" \
     NS="1000000 3000000 10000000" REPS=11                                             # ~3 min
   local e2e=(METHODS=systematic SCANS=par SYS_LOOKUPS="L3 L3d L4" POLICIES=always REPS=5)
-  submit balance results/balance_e2e_cv.csv    scaling "${e2e[@]}" NS="100000 1000000" TRAJ=cv     # ~10 min
-  submit balance results/balance_e2e_heart.csv scaling "${e2e[@]}" NS="100000 1000000" TRAJ=heart  # ~10 min
+  submit balance results/balance_e2e_cv.csv scaling "${e2e[@]}" NS="100000 1000000"  # ~10 min
   echo "[$(date +%H:%M:%S)] done=$done_n  queued/running=$active (sent now: $sent)  not yet submitted=$waiting"
 }
 

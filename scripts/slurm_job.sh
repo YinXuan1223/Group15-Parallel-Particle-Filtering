@@ -4,7 +4,7 @@
 #
 # Usage:  [VAR=value ...] sbatch scripts/slurm_job.sh <scaling|resample|accuracy|all>
 # sbatch exports the submitting shell's environment, so the run_*.sh knobs
-# (NS, T, REPS, WARMUP, POLICIES, THREAD_LIST, TRAJ, OUT, ...) pass straight through:
+# (NS, T, REPS, WARMUP, POLICIES, THREAD_LIST, OUT, ...) pass straight through:
 #   NS="1000 3000" REPS=20 OUT=results/e2e_small.csv sbatch scripts/slurm_job.sh scaling
 #
 # Build once beforehand on a compute node:  run -c 12 -- make EXTRA="-march=native"

@@ -381,7 +381,7 @@ v<sub>x,t</sub><sup>i</sup> = v<sub>x,t−1</sub><sup>i</sup> + σ<sub>v</sub> �
 <table>
 <tr><th>數學</th><th>程式</th><th>備註</th></tr>
 <tr><td>Δt</td><td><code>dt</code> = <code>sc.dt</code></td><td>預設 1.0</td></tr>
-<tr><td>σ<sub>p</sub>, σ<sub>v</sub></td><td><code>sp</code>, <code>sv</code> = <code>sc.sigma_pos</code>, <code>sc.sigma_vel</code></td><td>這裡的 <code>sc</code> 是 <code>run_filter</code> 裡的 <code>model</code>：cv 情境等於真實雜訊；u／heart 情境用較大的 <code>s.q_pos, s.q_vel</code>，讓等速模型也跟得上轉彎</td></tr>
+<tr><td>σ<sub>p</sub>, σ<sub>v</sub></td><td><code>sp</code>, <code>sv</code> = <code>sc.sigma_pos</code>, <code>sc.sigma_vel</code></td><td>這裡的 <code>sc</code> 是 <code>run_filter</code> 裡的 <code>model</code>：預設等於真實雜訊，可用 <code>--q-pos</code>、<code>--q-vel</code> 覆寫</td></tr>
 <tr><td>ε<sub>0..3</sub></td><td><code>z0..z3</code></td><td>stream = <code>kPredict</code>，step = <code>t</code>：每個時間步的亂數都不同</td></tr>
 <tr><td>x<sub>t−1</sub><sup>i</sup> → x<sub>t</sub><sup>i</sup></td><td><code>x[i] += …</code></td><td><b>就地更新</b>：同一個陣列，舊值被新值蓋掉</td></tr>
 </table>
